@@ -36,6 +36,11 @@ function memberName(member: Member): string {
   return [member.title, member.first_name, member.surname].filter(Boolean).join(' ') || 'Unnamed member';
 }
 
+function compareByFirstName(a: Member, b: Member): number {
+  const firstNameOrder = (a.first_name ?? '').localeCompare(b.first_name ?? '', undefined, { sensitivity: 'base' });
+  return firstNameOrder || (a.surname ?? '').localeCompare(b.surname ?? '', undefined, { sensitivity: 'base' });
+}
+
 export default function ContactsPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -96,7 +101,7 @@ export default function ContactsPage() {
       if (restricted) {
         filtered = filtered.filter((m) => m.groups?.some((g: string) => g.toLowerCase().includes(restricted.toLowerCase())));
       }
-      setMembers(filtered);
+      setMembers([...filtered].sort(compareByFirstName));
       setTotalCount(result.totalCount);
       if (result.members.length === 0 && page > 1 && (page - 1) * PAGE_SIZE >= result.totalCount) {
         setPage(Math.max(1, Math.ceil(result.totalCount / PAGE_SIZE)));
