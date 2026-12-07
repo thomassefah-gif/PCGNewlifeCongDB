@@ -15,3 +15,17 @@ Church management application for **New Life Congregation**, Presbyterian Church
 4. Run a production check with `npm run build`.
 
 The database schema and row-level security policies are managed in Supabase. Do not add schema changes through this frontend project.
+
+## Google Sheets sync
+
+Member form saves are mirrored to a separate `App Members` worksheet, not the Google Form responses tab. Standard form fields are sent as columns, and custom fields use `custom_field_` followed by their field key. Group selections and the parent relationship are stored by ID; arrays are stored as JSON. The app warns if the member was saved in Supabase but the sheet did not confirm the sync. To retry a failed create or update, edit and save that member again; a failed deletion must be reconciled in the sheet.
+
+To enable this on Vercel:
+
+1. In the spreadsheet's Apps Script project, replace the contents of `FormSync.gs` and `AppSync.gs` with the versions in this repository. Preserve the existing Supabase URL and key in the deployed `FormSync.gs`; do not commit keys to this repository.
+2. Generate a long random secret, and add it as the script property `APP_SYNC_SECRET` under **Project Settings > Script Properties**.
+3. Deploy a new version of the Apps Script web app, running as the spreadsheet owner and accessible to anyone. Copy its `/exec` URL. The secret authorizes app sync requests; do not share it.
+4. In Vercel project settings, set `GOOGLE_SHEET_WEBHOOK_URL` to that `/exec` URL and `GOOGLE_SHEET_SYNC_SECRET` to the same secret. Ensure `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are also available to the server function. Redeploy the app after setting variables.
+5. Test a new member and an edit, including a custom field, and verify the corresponding row in `App Members`. Confirm a deletion removes the row. These changes do not backfill members saved before setup.
+
+The relay runs as a Vercel serverless function; the Vite-only development server does not serve it. Use Vercel's local development environment with the same server variables to test syncing locally. A warning means the member may have been saved even though the sheet sync failed.

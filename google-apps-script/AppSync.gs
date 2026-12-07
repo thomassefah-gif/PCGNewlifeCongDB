@@ -4,30 +4,31 @@
  * Writes member create/update/delete from the React app into a SEPARATE tab ("App Members")
  * of the same spreadsheet. The Google Form responses tab is never touched.
  *
- * Install:
- *  1. Paste this file into your Apps Script project (keep your existing Form -> Supabase code).
- *  2. In your existing doPost(e), add at the very top:
- *       const body = JSON.parse(e.postData.contents);
- *       if (body && body.source === 'app') return handleAppSync_(body);
- *  3. Deploy > Manage deployments > edit > New version (keeps the same /exec URL).
- *     The Web App must run as you and allow access to "Anyone".
+ * Install together with FormSync.gs; see the Google Sheets sync section in README.md.
  */
 const APP_SHEET_DEFAULT_NAME = 'App Members';
 
 function handleAppSync_(body) {
+  if (['create', 'update', 'delete'].indexOf(body.operation) === -1) {
+    return json_({ ok: false, message: 'Invalid app sync operation' });
+  }
+  if (!body.payload || !body.payload.id) {
+    return json_({ ok: false, message: 'Member ID is required' });
+  }
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const sheet = getOrCreateAppSheet_(body.targetSheet || APP_SHEET_DEFAULT_NAME);
+    const sheet = getOrCreateAppSheet_(APP_SHEET_DEFAULT_NAME);
     const payload = body.payload || {};
     const flat = flattenPayload_(payload);
     flat.synced_at = new Date().toISOString();
     const header = ensureHeader_(sheet, Object.keys(flat));
     const rowIndex = findRow_(sheet, header, body, payload);
 
-    if (body.action === 'delete') {
+    if (body.operation === 'delete') {
       if (rowIndex > 0) sheet.deleteRow(rowIndex);
-      return json_({ ok: true, action: 'delete', found: rowIndex > 0 });
+      if (rowIndex < 1) return json_({ ok: false, message: 'Member was not found in App Members' });
+      return json_({ ok: true, protocol: 'app-sync-v1', action: 'delete' });
     }
 
     const columns = readHeader_(sheet);
@@ -35,15 +36,17 @@ function handleAppSync_(body) {
       // Columns missing from this payload keep their existing cell values.
       const range = sheet.getRange(rowIndex, 1, 1, columns.length);
       const existing = range.getValues()[0];
-      range.setValues([columns.map(function (name, i) {
+      range.setNumberFormat('@').setValues([columns.map(function (name, i) {
         return Object.prototype.hasOwnProperty.call(flat, name) ? flat[name] : existing[i];
       })]);
     } else {
-      sheet.appendRow(columns.map(function (name) {
+      const newRow = sheet.getLastRow() + 1;
+      if (newRow > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), newRow - sheet.getMaxRows());
+      sheet.getRange(newRow, 1, 1, columns.length).setNumberFormat('@').setValues([columns.map(function (name) {
         return Object.prototype.hasOwnProperty.call(flat, name) ? flat[name] : '';
-      }));
+      })]);
     }
-    return json_({ ok: true, action: body.action, updated: rowIndex > 0 });
+    return json_({ ok: true, protocol: 'app-sync-v1', action: body.operation, updated: rowIndex > 0 });
   } finally {
     lock.releaseLock();
   }
@@ -65,6 +68,10 @@ function ensureHeader_(sheet, keys) {
   const header = readHeader_(sheet);
   const missing = keys.filter(function (key) { return header.indexOf(key) === -1; });
   if (missing.length) {
+    const requiredColumns = header.length + missing.length;
+    if (requiredColumns > sheet.getMaxColumns()) {
+      sheet.insertColumnsAfter(sheet.getMaxColumns(), requiredColumns - sheet.getMaxColumns());
+    }
     sheet.getRange(1, header.length + 1, 1, missing.length).setValues([missing]);
     sheet.getRange(1, 1, 1, header.length + missing.length).setFontWeight('bold');
     sheet.setFrozenRows(1);
@@ -79,8 +86,8 @@ function flattenPayload_(payload) {
   Object.keys(payload).forEach(function (key) {
     const value = payload[key];
     if (value === null || value === undefined) { out[key] = ''; return; }
-    if (typeof value === 'object') { out[key] = JSON.stringify(value); return; }
-    out[key] = value;
+    const cell = typeof value === 'object' ? JSON.stringify(value) : value;
+    out[key] = typeof cell === 'string' && cell.charAt(0) === '=' ? "'" + cell : cell;
   });
   return out;
 }
@@ -108,6 +115,7 @@ function findRow_(sheet, header, body, payload) {
   }
   for (let i = 0; i < data.length; i++) {
     const row = data[i];
+    if (id && norm_(cell(row, 'id'))) continue;
     if (email && norm_(cell(row, 'email')) === email) return i + 2;
     if (phone && (digits_(cell(row, 'mobile_phone')) === phone || digits_(cell(row, 'phone_number')) === phone)) return i + 2;
     if (first && last && norm_(cell(row, 'first_name')) === first &&

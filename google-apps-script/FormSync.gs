@@ -74,6 +74,12 @@ function doPost(e) {
     if (!e || !e.postData || !e.postData.contents) return jsonOut_({ status: "error", message: "No post data received" });
 
     var contents = JSON.parse(e.postData.contents);
+    if (contents.source === "app") {
+      if (contents.action !== "app_sync") return jsonOut_({ ok: false, message: "Invalid app sync request" });
+      var secret = PropertiesService.getScriptProperties().getProperty("APP_SYNC_SECRET");
+      if (!secret || contents.secret !== secret) return jsonOut_({ ok: false, message: "App sync authorization failed" });
+      return handleAppSync_(contents);
+    }
     var action = contents.action;
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
     var data = sheet.getDataRange().getValues();

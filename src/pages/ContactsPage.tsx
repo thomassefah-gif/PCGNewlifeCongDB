@@ -183,7 +183,12 @@ export default function ContactsPage() {
     setDeleting(true);
     try {
       await deleteMember(memberToDelete.id);
-      void syncToGoogleSheet('delete', memberToDelete, memberToDelete);
+      try {
+        await syncToGoogleSheet('delete', memberToDelete, memberToDelete);
+      } catch (syncError) {
+        console.error('Google Sheets sync failed:', syncError);
+        showToast('Member deleted, but Google Sheets sync failed. Check the App Members sheet.', 'error');
+      }
       setSelectedMembers((current) => {
         const next = { ...current };
         delete next[memberToDelete.id];

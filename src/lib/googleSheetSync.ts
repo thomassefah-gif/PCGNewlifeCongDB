@@ -1,32 +1,38 @@
-const GOOGLE_SHEET_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbzD0RN__3T2XTIFnMtiLZzXFFgraWkgsqXN-BzJXaKpSDm7P7KROJ0qUq_GyRnik5plAw/exec';
+import { supabase } from './supabaseClient';
 
-/** App edits go to this separate tab so the original Google Form responses are never modified. */
-const APP_SHEET_NAME = 'App Members';
+type SyncMember = Record<string, unknown> & { id: string };
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-/** Mirrors a member create/update/delete to the Google Sheet. Never throws; failures are only logged. */
-export async function syncToGoogleSheet(action: 'create' | 'update' | 'delete', memberData: any, originalMember?: any): Promise<void> {
-  if (!GOOGLE_SHEET_WEBHOOK_URL || GOOGLE_SHEET_WEBHOOK_URL.includes('YOUR_COPIED_WEB_APP_URL')) return;
+/** Syncs a saved member through the server relay and requires a confirmed response. */
+export async function syncToGoogleSheet(
+  action: 'create' | 'update' | 'delete',
+  memberData: SyncMember,
+  originalMember?: SyncMember | null,
+): Promise<void> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  if (!data.session?.access_token) throw new Error('Your session has expired.');
 
-  const body = {
-    action,
-    source: 'app',
-    targetSheet: APP_SHEET_NAME,
-    matchEmail: originalMember?.email || memberData?.email || '',
-    matchPhone: originalMember?.mobile_phone || originalMember?.phone_number || memberData?.mobile_phone || memberData?.phone_number || '',
-    matchFirst: originalMember?.first_name || memberData?.first_name || '',
-    matchLast: originalMember?.last_name || originalMember?.surname || memberData?.last_name || memberData?.surname || '',
-    payload: memberData,
-  };
-
-  try {
-    await fetch(GOOGLE_SHEET_WEBHOOK_URL, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    console.warn('Google Sheet webhook note:', err);
+  const original = originalMember ?? memberData;
+  const response = await fetch('/api/sheet-sync', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${data.session.access_token}`,
+    },
+    body: JSON.stringify({
+      operation: action,
+      matchEmail: original.email || memberData.email || '',
+      matchPhone: original.mobile_phone || original.phone_number || memberData.mobile_phone || memberData.phone_number || '',
+      matchFirst: original.first_name || memberData.first_name || '',
+      matchLast: original.surname || original.last_name || memberData.surname || memberData.last_name || '',
+      payload: action === 'delete' ? { id: memberData.id } : memberData,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`Google Sheets sync failed (HTTP ${response.status}).`);
+  }
+  const result: unknown = await response.json();
+  if (!result || typeof result !== 'object' || !('ok' in result) || result.ok !== true) {
+    throw new Error('Google Sheets did not confirm the sync.');
   }
 }

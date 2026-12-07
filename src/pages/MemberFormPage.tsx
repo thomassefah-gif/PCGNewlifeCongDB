@@ -305,22 +305,31 @@ export default function MemberFormPage() {
       const payload = { ...values, primary_group_name: primaryGroup?.name ?? '', member_code: isEditing ? values.member_code : '' };
       const memberId = isEditing && id ? (await updateMember(id, payload), id) : await createMember(payload);
       const memberCode = (await getMemberCodeById(memberId)) || payload.member_code;
-      void syncToGoogleSheet(isEditing ? 'update' : 'create', {
-        ...payload,
-        member_code: memberCode,
-        id: memberId,
-        last_name: payload.surname,
-        phone_number: payload.mobile_phone,
-        other_phone_number: payload.residential_phone,
-        area_description: payload.residence_description,
-        landmark: payload.residence_description,
-        membership_id: memberCode,
-      }, originalMemberRef.current);
+      const fieldValues = Object.fromEntries(customFields.map((field) => [field.field_key, customValues[field.field_key] ?? (field.field_type.toLowerCase() === 'boolean' ? false : '')]));
+      let customFieldsSaved = true;
       try {
-        await upsertMemberCustomFieldValues(memberId, Object.fromEntries(customFields.map((field) => [field.field_key, customValues[field.field_key] ?? (field.field_type.toLowerCase() === 'boolean' ? false : '')])));
+        await upsertMemberCustomFieldValues(memberId, fieldValues);
       } catch (customFieldError) {
+        customFieldsSaved = false;
         console.error(customFieldError);
-        showToast(customFieldError instanceof Error ? customFieldError.message : String(customFieldError), 'error');
+        showToast('Member saved, but custom fields could not be saved. Edit the member to retry.', 'error');
+      }
+      try {
+        await syncToGoogleSheet(isEditing ? 'update' : 'create', {
+          ...payload,
+          member_code: memberCode,
+          id: memberId,
+          last_name: payload.surname,
+          phone_number: payload.mobile_phone,
+          other_phone_number: payload.residential_phone,
+          area_description: payload.residence_description,
+          landmark: payload.residence_description,
+          membership_id: memberCode,
+          ...(customFieldsSaved ? Object.fromEntries(Object.entries(fieldValues).map(([key, value]) => [`custom_field_${key}`, value])) : {}),
+        }, originalMemberRef.current);
+      } catch (syncError) {
+        console.error('Google Sheets sync failed:', syncError);
+        showToast('Member saved, but Google Sheets sync failed. Edit and save the member to retry.', 'error');
       }
       showToast('Member saved successfully', 'success');
       navigate('/contacts');

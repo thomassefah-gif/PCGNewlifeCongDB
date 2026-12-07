@@ -1,4 +1,7 @@
 {
+  "functions": {
+    "api/sheet-sync.js": { "maxDuration": 60 }
+  },
   "rewrites": [
     {
       "source": "/(.*)",
