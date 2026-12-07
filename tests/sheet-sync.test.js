@@ -2,7 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { ModuleKind, transpileModule } from 'typescript';
 import handler from '../api/sheet-sync.js';
+
+test('sheet group names follow the selected family and interest groups', async () => {
+  const source = readFileSync(new URL('../src/lib/memberFields.ts', import.meta.url), 'utf8');
+  const js = transpileModule(source, { compilerOptions: { module: ModuleKind.ESNext } }).outputText;
+  const { getSheetGroupNames } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+  const groups = [
+    { id: 'family', name: 'Faith Family', group_type: 'family' },
+    { id: 'choir', name: 'Choir', group_type: 'interest' },
+    { id: 'music', name: 'Music', group_type: 'interest' },
+  ];
+  assert.deepEqual(getSheetGroupNames(groups, { family_group_id: 'family', interest_group_ids: ['choir', 'music'] }),
+    { family_group_name: 'Faith Family', interest_group_names: 'Choir, Music' });
+  assert.deepEqual(getSheetGroupNames(groups, { family_group_id: '', interest_group_ids: [] }),
+    { family_group_name: '', interest_group_names: '' });
+  assert.throws(() => getSheetGroupNames(groups, { family_group_id: 'missing', interest_group_ids: [] }), /could not be found/);
+});
 
 function appsScript() {
   const rows = [];
@@ -53,7 +70,7 @@ function appsScript() {
 test('Apps Script authenticates and mirrors create, update and delete without touching another ID', () => {
   const { rows, send } = appsScript();
   const request = { source: 'app', action: 'app_sync', secret: 'secret', operation: 'create',
-    payload: { id: 'one', first_name: 'Ada', surname: 'Same', mobile_phone: '0240000000', custom_field_note: '=1+1', interest_group_ids: ['group'] } };
+    payload: { id: 'one', first_name: 'Ada', surname: 'Same', mobile_phone: '0240000000', custom_field_note: '=1+1', interest_group_ids: ['group'], family_group_name: 'Faith Family', interest_group_names: 'Choir' } };
   assert.equal(send({ ...request, secret: 'wrong' }).ok, false);
   assert.equal(rows.length, 0);
   assert.equal(send(request).ok, true);
@@ -61,9 +78,13 @@ test('Apps Script authenticates and mirrors create, update and delete without to
   assert.equal(record().mobile_phone, '0240000000');
   assert.equal(record().custom_field_note, "'=1+1");
   assert.equal(record().interest_group_ids, '["group"]');
-  assert.equal(send({ ...request, operation: 'update', payload: { id: 'one', first_name: 'Bea', custom_field_note: '' } }).ok, true);
+  assert.equal(record().family_group_name, 'Faith Family');
+  assert.equal(record().interest_group_names, 'Choir');
+  assert.equal(send({ ...request, operation: 'update', payload: { id: 'one', first_name: 'Bea', custom_field_note: '', family_group_name: '', interest_group_names: 'Music, Choir' } }).ok, true);
   assert.equal(record().first_name, 'Bea');
   assert.equal(record().custom_field_note, '');
+  assert.equal(record().family_group_name, '');
+  assert.equal(record().interest_group_names, 'Music, Choir');
   assert.equal(record().mobile_phone, '0240000000');
   assert.equal(send({ ...request, payload: { id: 'two', first_name: 'Bea', surname: 'Same' }, matchFirst: 'Bea', matchLast: 'Same' }).ok, true);
   assert.equal(rows.length, 3);

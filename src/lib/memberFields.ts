@@ -1,6 +1,21 @@
-import type { Member } from '../types/member';
+import type { Group, Member, MemberFormInput } from '../types/member';
 
 type MemberLike = Partial<Member> | Record<string, unknown> | null | undefined;
+
+export function getSheetGroupNames(
+  groups: Group[],
+  selection: Pick<MemberFormInput, 'family_group_id' | 'interest_group_ids'>,
+): { family_group_name: string; interest_group_names: string } {
+  const nameFor = (id: string, type: Group['group_type']) => {
+    const group = groups.find((item) => item.id === id && item.group_type === type);
+    if (!group) throw new Error(`Selected ${type} group could not be found.`);
+    return group.name;
+  };
+  return {
+    family_group_name: selection.family_group_id ? nameFor(selection.family_group_id, 'family') : '',
+    interest_group_names: selection.interest_group_ids.map((id) => nameFor(id, 'interest')).join(', '),
+  };
+}
 
 function pick(member: MemberLike, keys: string[]): string {
   if (!member) return '';

@@ -9,7 +9,7 @@ import { useToast } from '../components/ui/Toast';
 import { supabase } from '../lib/supabaseClient';
 import { getCustomFields, getMemberCustomFieldValues, upsertMemberCustomFieldValues, type CustomField } from '../lib/queries/customFields';
 import { createMember, getAllGroups, getMemberById, getMemberCodeById, peekNextMemberCode, searchMembers, updateMember } from '../lib/queries/members';
-import { firstBool, firstText, getFamilyGroup, getMemberLandmark, getMemberPhotoUrl, getMembershipId, getMobilePhone, getOtherPhone, getPrimaryGenerationalGroup, getResidenceArea, getSacramentValue, type SacramentKey } from '../lib/memberFields';
+import { firstBool, firstText, getFamilyGroup, getMemberLandmark, getMemberPhotoUrl, getMembershipId, getMobilePhone, getOtherPhone, getPrimaryGenerationalGroup, getResidenceArea, getSacramentValue, getSheetGroupNames, type SacramentKey } from '../lib/memberFields';
 import MemberAvatar from '../components/MemberAvatar';
 import { syncToGoogleSheet } from '../lib/googleSheetSync';
 import type { Group, Member, MemberFormInput, MemberProfile } from '../types/member';
@@ -317,6 +317,7 @@ export default function MemberFormPage() {
       try {
         await syncToGoogleSheet(isEditing ? 'update' : 'create', {
           ...payload,
+          ...getSheetGroupNames(groups, payload),
           member_code: memberCode,
           id: memberId,
           last_name: payload.surname,
