@@ -42,8 +42,8 @@ export async function getMembers(filters: MemberFilters = {}): Promise<{ members
     let query = supabase
       .from('members')
       .select(`${columns},member_groups(membership_status,groups(name))`, { count: 'exact' })
-      .order('surname', { ascending: true })
-      .order('first_name', { ascending: true });
+      .order('first_name', { ascending: true })
+      .order('surname', { ascending: true });
     if (filters.search?.trim()) {
       const search = filters.search.trim().replace(/[(),]/g, ' ');
       query = query.or(`first_name.ilike.%${search}%,surname.ilike.%${search}%,email.ilike.%${search}%,mobile_phone.ilike.%${search}%`);
@@ -87,8 +87,8 @@ export async function getAllMembers(): Promise<Member[]> {
     const buildPage = (columns: string) => supabase
       .from('members')
       .select(columns)
-      .order('surname', { ascending: true })
       .order('first_name', { ascending: true })
+      .order('surname', { ascending: true })
       .range(start, start + pageSize - 1);
     const page = await selectWithFallbacks(buildPage, memberColumns);
     const { data, error } = page;
