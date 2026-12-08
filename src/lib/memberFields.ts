@@ -1,4 +1,4 @@
-import type { Group, Member, MemberFormInput } from '../types/member';
+import type { Group, Member, MemberFormInput, MemberProfile } from '../types/member';
 
 type MemberLike = Partial<Member> | Record<string, unknown> | null | undefined;
 
@@ -61,6 +61,16 @@ export function getMemberPhotoUrl(m: MemberLike): string {
 /** First non-empty string among the given keys (official column, then aliases, then raw form titles). */
 export function firstText(member: MemberLike, keys: string[]): string {
   return pick(member, keys);
+}
+
+export function getInterestGroupNames(member: MemberProfile): string {
+  const memberships = member.member_groups.filter((item) => item.groups?.group_type === 'interest');
+  if (memberships.length === 0) return firstText(member, ['interest_groups', 'Interest Groups']);
+  return memberships
+    .filter((item) => item.membership_status === 'Active')
+    .map((item) => item.groups?.name)
+    .filter((name): name is string => Boolean(name))
+    .join(', ');
 }
 
 /** First boolean-like value among the given keys; undefined when none is set. */

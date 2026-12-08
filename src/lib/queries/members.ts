@@ -120,7 +120,8 @@ const memberPayloadColumns = [
   'profession', 'occupation', 'special_interests', 'home_town', 'place_of_birth', 'nationality',
   'residence_area', 'residence_description', 'house_number', 'street_name', 'postal_address',
   'mobile_phone', 'residential_phone', 'email', 'status', 'is_distant_member',
-  'date_joined_new_life', 'photo_url', 'emergency_contact_name', 'emergency_contact_phone',
+  'date_joined_new_life', 'date_joined_new_life_is_estimated', 'date_joined_pcg',
+  'date_joined_pcg_is_estimated', 'photo_url', 'emergency_contact_name', 'emergency_contact_phone',
 ] as const;
 
 function toMemberPayload(input: MemberFormInput) {
@@ -160,6 +161,9 @@ function toMemberPayload(input: MemberFormInput) {
     status: input.status,
     is_distant_member: input.is_distant_member,
     date_joined_new_life: nullableText(input.date_joined_new_life),
+    date_joined_new_life_is_estimated: input.date_joined_new_life_is_estimated,
+    date_joined_pcg: nullableText(input.date_joined_pcg),
+    date_joined_pcg_is_estimated: input.date_joined_pcg_is_estimated,
     photo_url: nullableText(input.photo_url),
     emergency_contact_name: nullableText(input.emergency_contact_name),
     emergency_contact_phone: nullableText(input.emergency_contact_phone),

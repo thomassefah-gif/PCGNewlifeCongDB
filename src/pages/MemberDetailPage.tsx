@@ -8,7 +8,7 @@ import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../features/auth/AuthContext';
 import { calculateAge, formatDate } from '../lib/date';
 import { addMemberToGroup, getAllGroups, getMemberById, removeMemberFromGroup, updateMember } from '../lib/queries/members';
-import { firstBool, firstText, getFamilyGroup, getMembershipId, getMobilePhone, getOtherPhone, getPrimaryGenerationalGroup, getResidenceArea, getSacramentValue, type SacramentKey } from '../lib/memberFields';
+import { firstBool, firstText, getFamilyGroup, getInterestGroupNames, getMembershipId, getMobilePhone, getOtherPhone, getPrimaryGenerationalGroup, getResidenceArea, getSacramentValue, type SacramentKey } from '../lib/memberFields';
 import MemberAvatar from '../components/MemberAvatar';
 import { getCustomFields, getMemberCustomFieldValues, upsertMemberCustomFieldValues, type CustomField } from '../lib/queries/customFields';
 import { exportToCSV } from '../lib/csv';
@@ -202,14 +202,15 @@ export default function MemberDetailPage() {
   }))(member);
 
   const generationalGroup = member.member_groups.find((item) => item.membership_status === 'Active' && item.groups?.group_type === 'generational')?.groups?.name || getPrimaryGenerationalGroup(member) || null;
-  const interestGroups = firstText(member, ['interest_groups', 'Interest Groups']);
+  const interestGroupText = firstText(member, ['interest_groups', 'Interest Groups']);
+  const interestGroups = getInterestGroupNames(member);
   // Members imported from the Google Form only have group names as text; show those alongside real memberships.
   const linkedGroupNames = new Set(member.member_groups.map((item) => item.groups?.name?.trim().toLowerCase()).filter(Boolean));
   const isRealGroup = (name: string) => !/^no (family group|group membership)$/i.test(name.trim());
   const textGroups: Array<{ name: string; type: string }> = [
     { name: getPrimaryGenerationalGroup(member), type: 'generational' },
     { name: getFamilyGroup(member), type: 'family' },
-    ...interestGroups.split(/[,;]/).map((name) => ({ name: name.trim(), type: 'interest' })),
+    ...interestGroupText.split(/[,;]/).map((name) => ({ name: name.trim(), type: 'interest' })),
   ].filter((item) => item.name && isRealGroup(item.name) && !linkedGroupNames.has(item.name.toLowerCase()));
 
   return (
