@@ -553,6 +553,7 @@ export async function searchMembers(
     .from('members')
     .select('id,title,first_name,surname,email,mobile_phone,status,date_of_birth')
     .or(`first_name.ilike.%${safeSearch}%,surname.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,mobile_phone.ilike.%${safeSearch}%`)
+        .order('first_name', { ascending: true })
     .limit(Math.max(1, limit));
   if (error) throw error;
   return (data ?? []) as Pick<Member, 'id' | 'title' | 'first_name' | 'surname' | 'email' | 'mobile_phone' | 'status' | 'date_of_birth'>[];

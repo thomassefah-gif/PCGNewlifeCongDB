@@ -26,7 +26,7 @@ export default function HeaderSearch() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const timeout = window.setTimeout(() => setDebouncedTerm(term.trim()), 250);
+    const timeout = window.setTimeout(() => setDebouncedTerm(term.trim()), 150);
     return () => window.clearTimeout(timeout);
   }, [term]);
 
@@ -99,7 +99,12 @@ export default function HeaderSearch() {
         <Search aria-hidden="true" size={18} />
         <input
           ref={inputRef}
-          type="search"
+          type="text"
+          inputMode="search"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          name="global-member-search"
           value={term}
           onChange={(event) => { setTerm(event.target.value); setOpen(true); setActiveIndex(-1); }}
           onFocus={() => { if (term.trim().length >= 2) setOpen(true); }}
