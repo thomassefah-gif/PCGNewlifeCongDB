@@ -24,10 +24,15 @@ const today = () => new Date().toISOString().slice(0, 10);
 const inputClass = 'mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20';
 const labelClass = 'block text-sm font-medium text-slate-700';
 
+const memberLabel = (m: Member) => `${m.first_name ?? ''} ${m.surname ?? ''}`.trim() || 'Unnamed member';
+
 export default function ContributionModal({ isOpen, onClose, onSave, contribution, saving = false }: ContributionModalProps) {
   const [members, setMembers] = useState<Member[]>([]);
   const [memberId, setMemberId] = useState('');
   const [guestName, setGuestName] = useState('');
+  const [isGuest, setIsGuest] = useState(false);
+  const [memberQuery, setMemberQuery] = useState('');
+  const [listOpen, setListOpen] = useState(false);
   const [category, setCategory] = useState<ContributionCategory>('Tithe');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('Cash');
@@ -41,6 +46,9 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
     setError('');
     setMemberId(contribution?.member_id ?? '');
     setGuestName(contribution?.guest_name ?? '');
+    setIsGuest(Boolean(contribution && !contribution.member_id));
+    setMemberQuery('');
+    setListOpen(false);
     setCategory(contribution?.category ?? 'Tithe');
     setAmount(contribution ? String(contribution.amount) : '');
     setMethod(contribution?.payment_method ?? 'Cash');
@@ -54,11 +62,17 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
     return () => { active = false; };
   }, [isOpen, contribution]);
 
+  const selectedMember = members.find((m) => m.id === memberId);
+  const query = memberQuery.trim().toLowerCase();
+  const matches = members
+    .filter((m) => !query || memberLabel(m).toLowerCase().includes(query))
+    .slice(0, 8);
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const value = Number(amount);
-    const isGuest = !memberId;
-    if (isGuest && !guestName.trim()) return setError('Select a member or enter a guest/visitor name.');
+    if (isGuest && !guestName.trim()) return setError('Enter the guest/visitor name.');
+    if (!isGuest && !memberId) return setError('Search and select a member, or choose Guest / Visitor.');
     if (!Number.isFinite(value) || value <= 0) return setError('Amount must be greater than zero.');
     if (!paymentDate) return setError('Payment date is required.');
     setError('');
@@ -82,19 +96,48 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={contribution ? 'Edit Contribution' : 'Record Contribution'} maxWidth="xl" blueHeader>
       <form onSubmit={(e) => void submit(e)} className="space-y-4">
-        <label className={labelClass}>Member
-          <select className={inputClass} value={memberId} onChange={(e) => setMemberId(e.target.value)}>
-            <option value="">Guest / visitor (not a member)</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>{`${m.surname ?? ''} ${m.first_name ?? ''}`.trim()}</option>
-            ))}
-          </select>
-        </label>
-        {!memberId && (
-          <label className={labelClass}>Guest / visitor name
-            <input className={inputClass} value={guestName} onChange={(e) => setGuestName(e.target.value)} />
-          </label>
-        )}
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <span className={labelClass}>{isGuest ? 'Guest / visitor' : 'Member'}</span>
+            <button
+              type="button"
+              aria-pressed={isGuest}
+              onClick={() => { setIsGuest((v) => !v); setMemberId(''); setMemberQuery(''); setListOpen(false); }}
+              className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${isGuest ? 'border-primary bg-primary text-white' : 'border-stone-300 bg-white text-slate-700 hover:bg-stone-50'}`}
+            >
+              Guest / Visitor
+            </button>
+          </div>
+          {isGuest ? (
+            <input className={inputClass} placeholder="Guest / visitor name" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+          ) : selectedMember ? (
+            <div className="mt-1 flex items-center justify-between gap-2 rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-slate-900">
+              <span className="truncate">{memberLabel(selectedMember)}</span>
+              <button type="button" className="text-xs font-semibold text-primary" onClick={() => { setMemberId(''); setMemberQuery(''); setListOpen(true); }}>Change</button>
+            </div>
+          ) : (
+            <div className="relative">
+              <input
+                className={inputClass}
+                placeholder="Search member by name..."
+                autoComplete="off"
+                value={memberQuery}
+                onFocus={() => setListOpen(true)}
+                onChange={(e) => { setMemberQuery(e.target.value); setListOpen(true); }}
+              />
+              {listOpen && (
+                <ul className="absolute left-0 right-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-xl border border-stone-200 bg-white p-1 shadow-xl">
+                  {matches.length === 0 && <li className="px-3 py-3 text-center text-sm text-slate-500">No members found</li>}
+                  {matches.map((m) => (
+                    <li key={m.id}>
+                      <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-stone-50" onClick={() => { setMemberId(m.id); setListOpen(false); }}>{memberLabel(m)}</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className={labelClass}>Category
             <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value as ContributionCategory)}>
