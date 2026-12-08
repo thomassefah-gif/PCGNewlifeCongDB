@@ -2,6 +2,8 @@ import { supabase } from '../supabaseClient';
 import { logAuditEvent } from './auditlogs';
 import {
   CONTRIBUTION_CATEGORIES,
+  COLLECTIVE_CONTRIBUTION_CATEGORIES,
+  COLLECTIVE_CONTRIBUTOR,
   type Contribution,
   type ContributionFilters,
   type ContributionFormData,
@@ -186,4 +188,8 @@ function summarizeContributions(rows: Contribution[], now = new Date()): Contrib
 export function contributorName(row: Contribution): string {
   if (row.members) return `${row.members.first_name ?? ''} ${row.members.surname ?? ''}`.trim() || 'Unknown member';
   return row.guest_name?.trim() || 'Guest';
+}
+
+export function isCollectiveContribution(row: Contribution): boolean {
+  return !row.member_id && row.guest_name === COLLECTIVE_CONTRIBUTOR && COLLECTIVE_CONTRIBUTION_CATEGORIES.includes(row.category);
 }

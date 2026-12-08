@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
+import { JsxEmit, ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 
 function loadModule(path, dependencies = {}) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
-  const js = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 } }).outputText;
+  const js = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022, jsx: JsxEmit.ReactJSX } }).outputText;
   const exports = {};
   runInNewContext(js, {
     exports,
@@ -105,4 +105,71 @@ test('member history selects by member ID across pages, including legacy categor
   assert.equal(rows[1000].id, 'older');
   assert.ok(!rows.some((row) => row.id === 'same-name'));
   assert.deepEqual(ranges, [[0, 999], [1000, 1999]]);
+});
+
+test('collective records stay separate from member and guest contributions', async () => {
+  const types = loadModule('../src/types/contributions.ts');
+  const writes = [];
+  const supabase = {
+    from() {
+      return {
+        insert(payload) { writes.push(payload); return this; },
+        update(payload) { writes.push(payload); return this; },
+        select() { return this; },
+        single() { return Promise.resolve({ data: { id: 'collection', category: 'Sunday Offering', amount: 50 }, error: null }); },
+        eq() { return Promise.resolve({ error: null }); },
+      };
+    },
+  };
+  const queries = loadModule('../src/lib/queries/contributions.ts', {
+    '../supabaseClient': { supabase },
+    './auditlogs': { logAuditEvent: async () => {} },
+    '../../types/contributions': types,
+  });
+  const input = {
+    member_id: null, guest_name: types.COLLECTIVE_CONTRIBUTOR, contributor_name: types.COLLECTIVE_CONTRIBUTOR,
+    category: 'Sunday Offering', amount: 50, payment_method: 'Cash', payment_date: '2026-01-01',
+  };
+  await queries.createContribution(input, null, null, null);
+  await queries.updateContribution('collection', { ...input, category: 'Welfare Dues' }, null, null, null);
+  assert.deepEqual(writes.map((row) => row.category), ['Sunday Offering', 'Welfare Dues']);
+  for (const row of writes) {
+    assert.equal(row.member_id, null);
+    assert.equal(row.guest_name, types.COLLECTIVE_CONTRIBUTOR);
+    assert.equal(row.contributor_name, types.COLLECTIVE_CONTRIBUTOR);
+    assert.equal(queries.isCollectiveContribution(row), true);
+  }
+  assert.equal(queries.isCollectiveContribution({ ...input, member_id: 'member' }), false);
+  assert.equal(queries.isCollectiveContribution({ ...input, guest_name: 'Guest Name' }), false);
+  assert.equal(queries.isCollectiveContribution({ ...input, category: 'Tithe' }), false);
+});
+
+test('collective form submits the selected category without a member', () => {
+  const types = loadModule('../src/types/contributions.ts');
+  for (const category of ['Sunday Offering', 'Welfare Dues']) {
+    let stateIndex = 0;
+    let saved;
+    const jsx = (type, props) => ({ type, props });
+    const modal = loadModule('../src/components/ContributionModal.tsx', {
+      react: {
+        useState(initial) {
+          const index = stateIndex++;
+          return [index === 6 ? category : index === 7 ? '120.50' : initial, () => {}];
+        },
+        useEffect() {},
+      },
+      'react/jsx-runtime': { jsx, jsxs: jsx },
+      './ui/Button': { default: 'button-component' },
+      './ui/Modal': { default: 'modal-component' },
+      '../lib/queries/members': {},
+      '../types/contributions': types,
+    });
+    const tree = modal.default({ isOpen: true, collective: true, onClose() {}, onSave(data) { saved = data; } });
+    const form = tree.props.children;
+    form.props.onSubmit({ preventDefault() {} });
+    assert.equal(saved.member_id, null);
+    assert.equal(saved.guest_name, types.COLLECTIVE_CONTRIBUTOR);
+    assert.equal(saved.category, category);
+    assert.equal(saved.amount, 120.5);
+  }
 });

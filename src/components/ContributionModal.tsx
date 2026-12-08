@@ -4,6 +4,8 @@ import Modal from './ui/Modal';
 import { getAllMembers } from '../lib/queries/members';
 import {
   AVAILABLE_CONTRIBUTION_CATEGORIES,
+  COLLECTIVE_CONTRIBUTION_CATEGORIES,
+  COLLECTIVE_CONTRIBUTOR,
   PAYMENT_METHODS,
   type Contribution,
   type ContributionCategory,
@@ -18,6 +20,7 @@ interface ContributionModalProps {
   onSave: (data: ContributionFormData) => Promise<void>;
   contribution?: Contribution | null;
   saving?: boolean;
+  collective?: boolean;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -26,7 +29,7 @@ const labelClass = 'block text-sm font-medium text-slate-700';
 
 const memberLabel = (m: Member) => `${m.first_name ?? ''} ${m.surname ?? ''}`.trim() || 'Unnamed member';
 
-export default function ContributionModal({ isOpen, onClose, onSave, contribution, saving = false }: ContributionModalProps) {
+export default function ContributionModal({ isOpen, onClose, onSave, contribution, saving = false, collective = false }: ContributionModalProps) {
   const [members, setMembers] = useState<Member[]>([]);
   const [memberId, setMemberId] = useState('');
   const [guestName, setGuestName] = useState('');
@@ -49,18 +52,20 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
     setIsGuest(Boolean(contribution && !contribution.member_id));
     setMemberQuery('');
     setListOpen(false);
-    setCategory(contribution?.category ?? 'Tithe');
+    setCategory(contribution?.category ?? (collective ? 'Sunday Offering' : 'Tithe'));
     setAmount(contribution ? String(contribution.amount) : '');
     setMethod(contribution?.payment_method ?? 'Cash');
     setPaymentDate(contribution?.payment_date ?? today());
     setReference(contribution?.reference_number ?? '');
     setNotes(contribution?.notes ?? '');
     let active = true;
-    getAllMembers()
-      .then((rows) => { if (active) setMembers(rows); })
-      .catch((err) => console.error('Failed to load members', err));
+    if (!collective) {
+      getAllMembers()
+        .then((rows) => { if (active) setMembers(rows); })
+        .catch((err) => console.error('Failed to load members', err));
+    }
     return () => { active = false; };
-  }, [isOpen, contribution]);
+  }, [isOpen, contribution, collective]);
 
   const selectedMember = members.find((m) => m.id === memberId);
   const query = memberQuery.trim().toLowerCase();
@@ -71,18 +76,18 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const value = Number(amount);
-    if (isGuest && !guestName.trim()) return setError('Enter the guest/visitor name.');
-    if (!isGuest && !memberId) return setError('Search and select a member, or choose Guest / Visitor.');
+    if (!collective && isGuest && !guestName.trim()) return setError('Enter the guest/visitor name.');
+    if (!collective && !isGuest && !memberId) return setError('Search and select a member, or choose Guest / Visitor.');
     if (!Number.isFinite(value) || value <= 0) return setError('Amount must be greater than zero.');
     if (!paymentDate) return setError('Payment date is required.');
     setError('');
     const selected = members.find((m) => m.id === memberId);
-    const contributorName = isGuest
+    const contributorName = collective ? COLLECTIVE_CONTRIBUTOR : isGuest
       ? guestName.trim()
       : `${selected?.first_name ?? ''} ${selected?.surname ?? ''}`.trim() || null;
     await onSave({
-      member_id: isGuest ? null : memberId,
-      guest_name: isGuest ? guestName.trim() : null,
+      member_id: collective || isGuest ? null : memberId,
+      guest_name: collective ? COLLECTIVE_CONTRIBUTOR : isGuest ? guestName.trim() : null,
       contributor_name: contributorName,
       category,
       amount: Math.round(value * 100) / 100,
@@ -94,9 +99,9 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={contribution ? 'Edit Contribution' : 'Record Contribution'} maxWidth="xl" blueHeader>
+    <Modal isOpen={isOpen} onClose={onClose} title={collective ? (contribution ? 'Edit Collective Collection' : 'Record Collective Collection') : (contribution ? 'Edit Contribution' : 'Record Contribution')} maxWidth="xl" blueHeader>
       <form onSubmit={(e) => void submit(e)} className="space-y-4">
-        <div>
+        {collective ? <p className="text-sm text-slate-600">Record the total collected from the congregation. No member is attached.</p> : <div>
           <div className="flex items-center justify-between gap-2">
             <span className={labelClass}>{isGuest ? 'Guest / visitor' : 'Member'}</span>
             <button
@@ -137,12 +142,12 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
               )}
             </div>
           )}
-        </div>
+        </div>}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className={labelClass}>Category
             <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value as ContributionCategory)}>
-              {!AVAILABLE_CONTRIBUTION_CATEGORIES.includes(category) && <option value={category} disabled>{category} (existing record)</option>}
-              {AVAILABLE_CONTRIBUTION_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              {!collective && !AVAILABLE_CONTRIBUTION_CATEGORIES.includes(category) && <option value={category} disabled>{category} (existing record)</option>}
+              {(collective ? COLLECTIVE_CONTRIBUTION_CATEGORIES : AVAILABLE_CONTRIBUTION_CATEGORIES).map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
           <label className={labelClass}>Amount (GH₵)

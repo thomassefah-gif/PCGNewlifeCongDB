@@ -18,6 +18,7 @@ import {
   deleteContribution,
   fetchContributions,
   fetchContributionSummary,
+  isCollectiveContribution,
   updateContribution,
 } from '../lib/queries/contributions';
 import {
@@ -60,6 +61,7 @@ export default function ContributionsPage() {
   const [historyMember, setHistoryMember] = useState<{ id: string; name: string } | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Contribution | null>(null);
+  const [collectiveModal, setCollectiveModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [receipt, setReceipt] = useState<Contribution | null>(null);
   const [toDelete, setToDelete] = useState<Contribution | null>(null);
@@ -169,6 +171,13 @@ export default function ContributionsPage() {
     if (row.member_id) showHistory({ id: row.member_id, name: contributorName(row) });
   };
 
+  const sections = historyMember
+    ? [{ title: 'Contribution history', rows }]
+    : [
+      { title: 'Individual contributions', rows: rows.filter((row) => !isCollectiveContribution(row)) },
+      ...(!restricted ? [{ title: 'Collective Sunday offerings and welfare', rows: rows.filter(isCollectiveContribution) }] : []),
+    ];
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -180,7 +189,7 @@ export default function ContributionsPage() {
           {historyMember && <Button variant="outline" icon={<ArrowLeft aria-hidden="true" size={16} />} onClick={() => showHistory(null)}>Back to contributions</Button>}
           <Button variant="outline" icon={<Download aria-hidden="true" size={16} />} onClick={handleExport} disabled={loading || rows.length === 0}>Export CSV</Button>
           {mayEdit && (
-            <Button icon={<Plus aria-hidden="true" size={16} />} onClick={() => { setEditing(null); setModalOpen(true); }}>Record Contribution</Button>
+            <Button icon={<Plus aria-hidden="true" size={16} />} onClick={() => { setEditing(null); setCollectiveModal(false); setModalOpen(true); }}>Record Contribution</Button>
           )}
         </div>
       </div>
@@ -214,10 +223,17 @@ export default function ContributionsPage() {
       </div>
       </>}
 
+      {sections.map((section) => <section key={section.title} className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold text-slate-900">{section.title}</h2>
+        {section.title === 'Collective Sunday offerings and welfare' && mayEdit && (
+          <Button variant="outline" icon={<Plus aria-hidden="true" size={16} />} onClick={() => { setEditing(null); setCollectiveModal(true); setModalOpen(true); }}>Record collection</Button>
+        )}
+      </div>
       <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white shadow-sm">
         {loading ? (
           <div className="px-6 py-16 text-center text-sm text-slate-500">Loading contributions...</div>
-        ) : rows.length === 0 ? (
+        ) : section.rows.length === 0 ? (
           <EmptyState title="No contributions found" description="Recorded contributions will appear here." />
         ) : (
           <table className="min-w-full text-sm">
@@ -233,7 +249,7 @@ export default function ContributionsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
-              {rows.map((r) => (
+              {section.rows.map((r) => (
                 <tr key={r.id} className="hover:bg-primary/5">
                   <td className="whitespace-nowrap px-4 py-2.5">{displayDate(r.payment_date)}</td>
                   <td className="px-4 py-2.5 font-medium text-slate-900">
@@ -249,7 +265,7 @@ export default function ContributionsPage() {
                     <div className="flex justify-end gap-1">
                       <Button size="sm" variant="ghost" aria-label="Receipt" onClick={() => setReceipt(r)}><Receipt aria-hidden="true" size={15} /></Button>
                       {mayEdit && (
-                        <Button size="sm" variant="ghost" aria-label="Edit" onClick={() => { setEditing(r); setModalOpen(true); }}><Pencil aria-hidden="true" size={15} /></Button>
+                        <Button size="sm" variant="ghost" aria-label="Edit" onClick={() => { setEditing(r); setCollectiveModal(isCollectiveContribution(r)); setModalOpen(true); }}><Pencil aria-hidden="true" size={15} /></Button>
                       )}
                       {mayDelete && (
                         <Button size="sm" variant="ghost" aria-label="Delete" onClick={() => setToDelete(r)}><Trash2 aria-hidden="true" size={15} className="text-danger" /></Button>
@@ -262,6 +278,7 @@ export default function ContributionsPage() {
           </table>
         )}
       </div>
+      </section>)}
 
       <ContributionModal
         isOpen={modalOpen}
@@ -269,6 +286,7 @@ export default function ContributionsPage() {
         onSave={handleSave}
         contribution={editing}
         saving={saving}
+        collective={collectiveModal}
       />
       <ReceiptModal contribution={receipt} onClose={() => setReceipt(null)} />
       <ConfirmDialog
