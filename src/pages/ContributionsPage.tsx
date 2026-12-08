@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Pencil, Plus, Receipt, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, Pencil, Plus, Receipt, Trash2 } from 'lucide-react';
 import { format, isValid, parseISO } from 'date-fns';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
@@ -57,6 +57,7 @@ export default function ContributionsPage() {
   const [category, setCategory] = useState<ContributionCategory | 'ALL'>('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [historyMember, setHistoryMember] = useState<{ id: string; name: string } | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Contribution | null>(null);
   const [saving, setSaving] = useState(false);
@@ -73,12 +74,12 @@ export default function ContributionsPage() {
     setLoading(true);
     try {
       const [list, overall] = await Promise.all([
-        fetchContributions({ search, category, startDate, endDate }),
-        fetchContributionSummary(),
+        fetchContributions(historyMember ? { memberId: historyMember.id } : { search, category, startDate, endDate }),
+        historyMember ? Promise.resolve(null) : fetchContributionSummary(),
       ]);
       if (requestId === loadId.current) {
         setRows(restricted ? list.filter((row) => row.members?.groups?.includes(restricted)) : list);
-        setSummary(overall);
+        if (overall) setSummary(overall);
       }
     } catch (err) {
       if (requestId === loadId.current) {
@@ -89,7 +90,7 @@ export default function ContributionsPage() {
     } finally {
       if (requestId === loadId.current) setLoading(false);
     }
-  }, [search, category, startDate, endDate, showToast, restricted]);
+  }, [search, category, startDate, endDate, historyMember, showToast, restricted]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 250);
@@ -158,21 +159,35 @@ export default function ContributionsPage() {
     ['Transactions', String(summary.totalTransactions)],
   ];
 
+  const showHistory = (member: { id: string; name: string } | null) => {
+    loadId.current += 1;
+    setLoading(true);
+    setHistoryMember(member);
+  };
+
+  const showMemberHistory = (row: Contribution) => {
+    if (row.member_id) showHistory({ id: row.member_id, name: contributorName(row) });
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Dues, Tithes & Contributions</h1>
-          <p className="text-sm text-slate-500">Record and track congregation giving.</p>
+          <h1 className="text-2xl font-bold text-slate-900">{historyMember ? `${historyMember.name}'s Contributions` : 'Dues, Tithes & Contributions'}</h1>
+          <p className="text-sm text-slate-500">{historyMember ? 'All recorded contributions for this member.' : 'Record and track congregation giving.'}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" icon={<Download aria-hidden="true" size={16} />} onClick={handleExport} disabled={rows.length === 0}>Export CSV</Button>
+          {historyMember && <Button variant="outline" icon={<ArrowLeft aria-hidden="true" size={16} />} onClick={() => showHistory(null)}>Back to contributions</Button>}
+          <Button variant="outline" icon={<Download aria-hidden="true" size={16} />} onClick={handleExport} disabled={loading || rows.length === 0}>Export CSV</Button>
           {mayEdit && (
             <Button icon={<Plus aria-hidden="true" size={16} />} onClick={() => { setEditing(null); setModalOpen(true); }}>Record Contribution</Button>
           )}
         </div>
       </div>
 
+      {historyMember ? (
+        !loading && <p className="text-sm font-medium text-slate-700">{rows.length} contributions · Total: {formatCedi(rows.reduce((total, row) => total + row.amount, 0))}</p>
+      ) : <>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map(([label, value]) => (
           <div key={label} className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
@@ -197,6 +212,7 @@ export default function ContributionsPage() {
         <input className={fieldClass} type="date" aria-label="Start date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
         <input className={fieldClass} type="date" aria-label="End date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
       </div>
+      </>}
 
       <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white shadow-sm">
         {loading ? (
@@ -220,7 +236,11 @@ export default function ContributionsPage() {
               {rows.map((r) => (
                 <tr key={r.id} className="hover:bg-primary/5">
                   <td className="whitespace-nowrap px-4 py-2.5">{displayDate(r.payment_date)}</td>
-                  <td className="px-4 py-2.5 font-medium text-slate-900">{contributorName(r)}</td>
+                  <td className="px-4 py-2.5 font-medium text-slate-900">
+                    {r.member_id && !historyMember ? (
+                      <button type="button" className="text-primary underline-offset-2 hover:underline focus-visible:underline" onClick={() => showMemberHistory(r)} aria-label={`View contributions for ${contributorName(r)}`}>{contributorName(r)}</button>
+                    ) : contributorName(r)}
+                  </td>
                   <td className="px-4 py-2.5"><Badge variant="primary">{r.category}</Badge></td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold">{formatCedi(r.amount)}</td>
                   <td className="px-4 py-2.5">{r.payment_method}</td>

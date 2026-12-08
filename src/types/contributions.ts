@@ -54,6 +54,7 @@ export interface ContributionFormData {
 
 export interface ContributionFilters {
   search?: string;
+  memberId?: string;
   category?: ContributionCategory | 'ALL';
   startDate?: string;
   endDate?: string;

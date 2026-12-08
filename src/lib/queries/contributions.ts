@@ -51,6 +51,7 @@ export async function fetchContributions(filters: ContributionFilters = {}): Pro
   const pageSize = 1000;
   const run = async (columns: string, start: number) => {
     let query = supabase.from('contributions').select(columns);
+    if (filters.memberId) query = query.eq('member_id', filters.memberId);
     if (filters.category && filters.category !== 'ALL') query = query.eq('category', filters.category);
     if (filters.startDate) query = query.gte('payment_date', filters.startDate);
     if (filters.endDate) query = query.lte('payment_date', filters.endDate);

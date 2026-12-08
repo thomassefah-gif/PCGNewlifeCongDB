@@ -18,7 +18,7 @@ The database schema and row-level security policies are managed in Supabase. Do 
 
 ## Contributions
 
-Search the contributions list by a member's name to see their recorded contributions; category and date filters still apply. Welfare Dues and Sunday Offering are no longer available for new individual records. Existing entries remain visible and can still be edited.
+Search the contributions list by a member's name, then select their name to see their complete contribution history and total. The history is matched by member ID and does not apply the list's search, category or date filters. Welfare Dues and Sunday Offering are no longer available for new individual records. Existing entries remain visible and can still be edited.
 
 ## Google Sheets sync
 
