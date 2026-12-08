@@ -48,7 +48,8 @@ function normalize(row: unknown): Contribution {
 }
 
 export async function fetchContributions(filters: ContributionFilters = {}): Promise<Contribution[]> {
-  const run = async (columns: string) => {
+  const pageSize = 1000;
+  const run = async (columns: string, start: number) => {
     let query = supabase.from('contributions').select(columns);
     if (filters.category && filters.category !== 'ALL') query = query.eq('category', filters.category);
     if (filters.startDate) query = query.gte('payment_date', filters.startDate);
@@ -56,18 +57,24 @@ export async function fetchContributions(filters: ContributionFilters = {}): Pro
     return query
       .order('payment_date', { ascending: false })
       .order('created_at', { ascending: false })
-      .limit(5000);
+      .order('id', { ascending: false })
+      .range(start, start + pageSize - 1);
   };
 
-  let { data, error } = await run(withProfile);
-  // The profiles relationship may not exist; fall back to the member-only join.
-  if (error) ({ data, error } = await run(withoutProfile));
-  if (error) throw toError(error);
+  const rows: Contribution[] = [];
+  for (let start = 0; ; start += pageSize) {
+    let { data, error } = await run(withProfile, start);
+    // The profiles relationship may not exist; fall back to the member-only join.
+    if (error) ({ data, error } = await run(withoutProfile, start));
+    if (error) throw toError(error);
+    const page = data ?? [];
+    rows.push(...page.map(normalize));
+    if (page.length < pageSize) break;
+  }
 
-  let rows = (data ?? []).map(normalize);
   const search = filters.search?.trim().toLowerCase();
   if (search) {
-    rows = rows.filter((row) => {
+    return rows.filter((row) => {
       const name = row.members ? `${row.members.first_name ?? ''} ${row.members.surname ?? ''}` : row.guest_name ?? '';
       return name.toLowerCase().includes(search) || (row.reference_number ?? '').toLowerCase().includes(search);
     });

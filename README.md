@@ -16,6 +16,10 @@ Church management application for **New Life Congregation**, Presbyterian Church
 
 The database schema and row-level security policies are managed in Supabase. Do not add schema changes through this frontend project.
 
+## Contributions
+
+Search the contributions list by a member's name to see their recorded contributions; category and date filters still apply. Welfare Dues and Sunday Offering are no longer available for new individual records. Existing entries remain visible and can still be edited.
+
 ## Google Sheets sync
 
 Member form saves are mirrored to a separate `App Members` worksheet, not the Google Form responses tab. Standard form fields are sent as columns, and custom fields use `custom_field_` followed by their field key. Family and interest group name columns appear immediately before their corresponding ID columns; the parent relationship is stored by ID and arrays are stored as JSON. Existing sheet rows receive the group names when the member is next saved in the app. The app warns if the member was saved in Supabase but the sheet did not confirm the sync. To retry a failed create or update, edit and save that member again; a failed deletion must be reconciled in the sheet.

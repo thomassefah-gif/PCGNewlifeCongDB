@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Pencil, Plus, Receipt, Trash2 } from 'lucide-react';
 import { format, isValid, parseISO } from 'date-fns';
 import Badge from '../components/ui/Badge';
@@ -63,31 +63,40 @@ export default function ContributionsPage() {
   const [receipt, setReceipt] = useState<Contribution | null>(null);
   const [toDelete, setToDelete] = useState<Contribution | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const loadId = useRef(0);
 
   const mayEdit = canEdit(role);
   const mayDelete = canDelete(role);
 
   const load = useCallback(async () => {
+    const requestId = ++loadId.current;
     setLoading(true);
     try {
       const [list, overall] = await Promise.all([
         fetchContributions({ search, category, startDate, endDate }),
         fetchContributionSummary(),
       ]);
-      setRows(restricted ? list.filter((row) => row.members?.groups?.includes(restricted)) : list);
-      setSummary(overall);
+      if (requestId === loadId.current) {
+        setRows(restricted ? list.filter((row) => row.members?.groups?.includes(restricted)) : list);
+        setSummary(overall);
+      }
     } catch (err) {
-      console.error('Failed to load contributions', err);
-      setRows([]);
-      showToast(`Could not load contributions: ${errorMessage(err)}`, 'error');
+      if (requestId === loadId.current) {
+        console.error('Failed to load contributions', err);
+        setRows([]);
+        showToast(`Could not load contributions: ${errorMessage(err)}`, 'error');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === loadId.current) setLoading(false);
     }
   }, [search, category, startDate, endDate, showToast, restricted]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 250);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      loadId.current += 1;
+    };
   }, [load]);
 
 

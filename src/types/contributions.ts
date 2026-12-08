@@ -9,6 +9,10 @@ export const CONTRIBUTION_CATEGORIES = [
 ] as const;
 export type ContributionCategory = (typeof CONTRIBUTION_CATEGORIES)[number];
 
+export const AVAILABLE_CONTRIBUTION_CATEGORIES: ContributionCategory[] = CONTRIBUTION_CATEGORIES.filter(
+  (category) => category !== 'Welfare Dues' && category !== 'Sunday Offering',
+);
+
 export const PAYMENT_METHODS = ['Cash', 'Mobile Money', 'Bank Transfer', 'Cheque'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
