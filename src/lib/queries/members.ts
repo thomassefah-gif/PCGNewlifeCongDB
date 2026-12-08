@@ -542,6 +542,18 @@ export async function updateMember(
   await syncSpouseContact(id, input);
 }
 
+export async function getSuggestedMembers(
+  limit = 8,
+): Promise<Pick<Member, 'id' | 'title' | 'first_name' | 'surname' | 'email' | 'mobile_phone' | 'status' | 'date_of_birth'>[]> {
+  const { data, error } = await supabase
+    .from('members')
+    .select('id,title,first_name,surname,email,mobile_phone,status,date_of_birth')
+    .order('first_name', { ascending: true })
+    .limit(Math.max(1, limit));
+  if (error) throw error;
+  return (data ?? []) as Pick<Member, 'id' | 'title' | 'first_name' | 'surname' | 'email' | 'mobile_phone' | 'status' | 'date_of_birth'>[];
+}
+
 export async function searchMembers(
   term: string,
   limit = 10,

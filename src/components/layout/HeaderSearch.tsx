@@ -4,7 +4,7 @@ import { Search } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Badge from '../ui/Badge';
 import { calculateAge } from '../../lib/date';
-import { searchMembers } from '../../lib/queries/members';
+import { getSuggestedMembers, searchMembers } from '../../lib/queries/members';
 import type { Member } from '../../types/member';
 
 type SearchResult = Pick<Member, 'id' | 'title' | 'first_name' | 'surname' | 'email' | 'mobile_phone' | 'date_of_birth' | 'status'>;
@@ -32,14 +32,14 @@ export default function HeaderSearch() {
 
   useEffect(() => {
     let active = true;
-    if (debouncedTerm.length < 2) {
+    if (debouncedTerm.length === 1) {
       setResults([]);
       setLoading(false);
       return () => { active = false; };
     }
 
     setLoading(true);
-    void searchMembers(debouncedTerm, 8)
+    void (debouncedTerm.length === 0 ? getSuggestedMembers(8) : searchMembers(debouncedTerm, 8))
       .then((matches) => { if (active) setResults(matches); })
       .catch((error: unknown) => {
         if (active) {
@@ -62,7 +62,6 @@ export default function HeaderSearch() {
   useEffect(() => {
     setOpen(false);
     setTerm('');
-    setResults([]);
   }, [location.pathname]);
 
   const selectResult = (member: SearchResult) => {
@@ -94,7 +93,12 @@ export default function HeaderSearch() {
   };
 
   return (
-    <div ref={containerRef} className="relative ml-auto w-full max-w-md sm:ml-0">
+    <div
+      ref={containerRef}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => { if (document.activeElement !== inputRef.current) setOpen(false); }}
+      className="relative ml-auto w-full max-w-md sm:ml-0"
+    >
       <label className="flex h-11 w-full items-center gap-2.5 rounded-xl border border-stone-200 bg-white px-3.5 text-slate-500 shadow-sm transition focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/10">
         <Search aria-hidden="true" size={18} />
         <input
@@ -107,19 +111,19 @@ export default function HeaderSearch() {
           name="global-member-search"
           value={term}
           onChange={(event) => { setTerm(event.target.value); setOpen(true); setActiveIndex(-1); }}
-          onFocus={() => { if (term.trim().length >= 2) setOpen(true); }}
+          onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder="Search members..."
           aria-label="Search members across the church"
           aria-autocomplete="list"
-          aria-expanded={open && term.trim().length >= 2}
+          aria-expanded={open}
           aria-controls="global-member-search-results"
           className="min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
         />
         <kbd className="hidden rounded border border-stone-200 bg-stone-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-400 md:inline">⌘ K</kbd>
       </label>
 
-      {open && term.trim().length >= 2 && <div id="global-member-search-results" role="listbox" aria-label="Member search results" className="absolute left-0 right-0 top-[calc(100%+8px)] z-[80] max-h-[min(70vh,480px)] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-2 shadow-xl">
+      {open && term.trim().length !== 1 && <div id="global-member-search-results" role="listbox" aria-label="Member search results" className="absolute left-0 right-0 top-[calc(100%+8px)] z-[80] max-h-[min(70vh,480px)] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-2 shadow-xl">
         {loading ? <div className="animate-pulse px-4 py-8 text-center text-sm text-slate-500">Searching members...</div> : results.length === 0 ? <p className="px-4 py-7 text-center text-sm text-slate-500">No members found</p> : results.map((member, index) => {
           const initials = `${member.first_name?.[0] ?? ''}${member.surname?.[0] ?? ''}`.toUpperCase() || '?';
           const age = calculateAge(member.date_of_birth);
