@@ -98,6 +98,7 @@ export async function fetchContributionSummary(): Promise<ContributionSummary> {
     const { data, error } = await supabase
       .from('contributions')
       .select('id,category,amount,payment_date')
+      .order('id', { ascending: true })
       .range(start, start + pageSize - 1);
     if (error) throw toError(error);
     const page = (data ?? []) as unknown as Contribution[];
@@ -171,7 +172,7 @@ export async function deleteContribution(
   });
 }
 
-function summarizeContributions(rows: Contribution[], now = new Date()): ContributionSummary {
+export function summarizeContributions(rows: Contribution[], now = new Date()): ContributionSummary {
   const year = String(now.getFullYear());
   const month = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const categoryTotals = Object.fromEntries(CONTRIBUTION_CATEGORIES.map((c) => [c, 0])) as ContributionSummary['categoryTotals'];

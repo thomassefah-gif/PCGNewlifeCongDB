@@ -22,6 +22,8 @@ Search the contributions list by a member's name, then select their name to see 
 
 Use **Record collection** in the collective section to record separate Sunday Offering and Welfare Dues totals without a member. These entries are included in revenue totals and exports. The existing contributor-name fields store the reserved label `Collective collection` to distinguish them from guests; no member ID is attached. List filters also apply to this section.
 
+The **Contributions dashboard** reports a selected calendar year by payment date, independent of list filters. It shows monthly Sunday offering, welfare, tithe, other categories and total, plus category and payment-method breakdowns and a monthly CSV export. Total Offering includes all contribution categories; the monthly average divides the year's total by 12. The stored category `Welfare Dues` is displayed as Welfare.
+
 ## Google Sheets sync
 
 Member form saves are mirrored to a separate `App Members` worksheet, not the Google Form responses tab. Standard form fields are sent as columns, and custom fields use `custom_field_` followed by their field key. Family and interest group name columns appear immediately before their corresponding ID columns; the parent relationship is stored by ID and arrays are stored as JSON. Existing sheet rows receive the group names when the member is next saved in the app. The app warns if the member was saved in Supabase but the sheet did not confirm the sync. To retry a failed create or update, edit and save that member again; a failed deletion must be reconciled in the sheet.

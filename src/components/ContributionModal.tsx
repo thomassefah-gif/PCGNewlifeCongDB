@@ -7,6 +7,7 @@ import {
   COLLECTIVE_CONTRIBUTION_CATEGORIES,
   COLLECTIVE_CONTRIBUTOR,
   PAYMENT_METHODS,
+  contributionCategoryLabel,
   type Contribution,
   type ContributionCategory,
   type ContributionFormData,
@@ -146,8 +147,8 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
         <div className="grid gap-4 sm:grid-cols-2">
           <label className={labelClass}>Category
             <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value as ContributionCategory)}>
-              {!collective && !AVAILABLE_CONTRIBUTION_CATEGORIES.includes(category) && <option value={category} disabled>{category} (existing record)</option>}
-              {(collective ? COLLECTIVE_CONTRIBUTION_CATEGORIES : AVAILABLE_CONTRIBUTION_CATEGORIES).map((c) => <option key={c} value={c}>{c}</option>)}
+              {!collective && !AVAILABLE_CONTRIBUTION_CATEGORIES.includes(category) && <option value={category} disabled>{contributionCategoryLabel(category)} (existing record)</option>}
+              {(collective ? COLLECTIVE_CONTRIBUTION_CATEGORIES : AVAILABLE_CONTRIBUTION_CATEGORIES).map((c) => <option key={c} value={c}>{contributionCategoryLabel(c)}</option>)}
             </select>
           </label>
           <label className={labelClass}>Amount (GH₵)

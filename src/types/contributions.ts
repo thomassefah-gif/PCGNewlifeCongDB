@@ -9,6 +9,10 @@ export const CONTRIBUTION_CATEGORIES = [
 ] as const;
 export type ContributionCategory = (typeof CONTRIBUTION_CATEGORIES)[number];
 
+export function contributionCategoryLabel(category: ContributionCategory): string {
+  return category === 'Welfare Dues' ? 'Welfare' : category;
+}
+
 export const COLLECTIVE_CONTRIBUTION_CATEGORIES: ContributionCategory[] = ['Sunday Offering', 'Welfare Dues'];
 export const COLLECTIVE_CONTRIBUTOR = 'Collective collection';
 

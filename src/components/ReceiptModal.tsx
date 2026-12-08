@@ -4,7 +4,7 @@ import Button from './ui/Button';
 import Modal from './ui/Modal';
 import { formatCedi } from '../lib/currency';
 import { contributorName } from '../lib/queries/contributions';
-import type { Contribution } from '../types/contributions';
+import { contributionCategoryLabel, type Contribution } from '../types/contributions';
 
 interface ReceiptModalProps {
   contribution: Contribution | null;
@@ -20,7 +20,7 @@ export default function ReceiptModal({ contribution, onClose }: ReceiptModalProp
     ['Receipt No.', receiptNo],
     ['Date', isValid(date) ? format(date, 'dd MMM yyyy') : contribution.payment_date],
     ['Received from', contributorName(contribution)],
-    ['Category', contribution.category],
+    ['Category', contributionCategoryLabel(contribution.category)],
     ['Payment method', contribution.payment_method],
     ['Reference', contribution.reference_number ?? '-'],
     ['Recorded by', contribution.profiles?.full_name ?? '-'],

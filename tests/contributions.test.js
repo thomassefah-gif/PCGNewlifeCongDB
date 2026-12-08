@@ -173,3 +173,43 @@ test('collective form submits the selected category without a member', () => {
     assert.equal(saved.amount, 120.5);
   }
 });
+
+test('annual analysis separates months and categories while including all giving', () => {
+  const types = loadModule('../src/types/contributions.ts');
+  const analytics = loadModule('../src/lib/contributionAnalytics.ts', { '../types/contributions': types });
+  const row = (date, category, amount, payment_method = 'Cash') => ({ payment_date: date, category, amount, payment_method });
+  const report = analytics.analyzeContributions([
+    row('2026-01-03', 'Sunday Offering', 100),
+    row('2026-01-04', 'Welfare Dues', 12.35),
+    row('2026-01-05', 'Tithe', 20.10, 'Mobile Money'),
+    row('2026-01-06', 'Building Fund', 5.25),
+    row('2026-02-01', 'Tithe', 7),
+    row('2025-01-01', 'Tithe', 999),
+  ], 2026);
+  assert.equal(report.months.length, 12);
+  assert.equal(report.months[0].offering, 100);
+  assert.equal(report.months[0].welfare, 12.35);
+  assert.equal(report.months[0].tithe, 20.1);
+  assert.equal(report.months[0].other, 5.25);
+  assert.equal(report.months[0].total, 137.7);
+  assert.equal(report.months[0].count, 4);
+  assert.equal(report.months[1].total, 7);
+  assert.equal(report.months[2].total, 0);
+  assert.equal(report.categories.Tithe, 27.1);
+  assert.equal(report.methods['Mobile Money'], 20.1);
+  assert.equal(report.count, 5);
+  assert.equal(types.contributionCategoryLabel('Welfare Dues'), 'Welfare');
+  assert.throws(() => analytics.analyzeContributions([row('2026-01-02', 'Tithe', NaN)], 2026), /invalid/);
+});
+
+test('group-restricted analytics exclude other members and collective records', () => {
+  const types = loadModule('../src/types/contributions.ts');
+  const analytics = loadModule('../src/lib/contributionAnalytics.ts', { '../types/contributions': types });
+  const rows = [
+    { members: { groups: ['Choir'] } },
+    { members: { groups: ['Youth'] } },
+    { members: null },
+  ];
+  assert.equal(analytics.contributionsForGroup(rows, 'Choir').length, 1);
+  assert.equal(analytics.contributionsForGroup(rows, null).length, 3);
+});
