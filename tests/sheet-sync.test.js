@@ -34,9 +34,18 @@ function appsScript() {
     insertColumnsAfter: (_, count) => { maxColumns += count; },
     setFrozenRows: () => {},
     deleteRow: (index) => rows.splice(index - 1, 1),
+    moveColumns(range, destination) {
+      for (const row of rows) {
+        while (row.length < maxColumns) row.push('');
+        const [cell] = row.splice(range.column - 1, 1);
+        const index = destination - 1 - (range.column < destination ? 1 : 0);
+        row.splice(index, 0, cell);
+      }
+    },
     getRange(row, column, height, width) {
       assert.ok(row + height - 1 <= maxRows && column + width - 1 <= maxColumns);
       return {
+        column,
         getValues: () => Array.from({ length: height }, (_, r) =>
           Array.from({ length: width }, (_, c) => rows[row - 1 + r]?.[column - 1 + c] ?? '')),
         setValues(values) {
@@ -70,7 +79,7 @@ function appsScript() {
 test('Apps Script authenticates and mirrors create, update and delete without touching another ID', () => {
   const { rows, send } = appsScript();
   const request = { source: 'app', action: 'app_sync', secret: 'secret', operation: 'create',
-    payload: { id: 'one', first_name: 'Ada', surname: 'Same', mobile_phone: '0240000000', custom_field_note: '=1+1', interest_group_ids: ['group'], family_group_name: 'Faith Family', interest_group_names: 'Choir' } };
+    payload: { id: 'one', first_name: 'Ada', surname: 'Same', mobile_phone: '0240000000', custom_field_note: '=1+1', family_group_id: 'family-id', interest_group_ids: ['group'], family_group_name: 'Faith Family', interest_group_names: 'Choir' } };
   assert.equal(send({ ...request, secret: 'wrong' }).ok, false);
   assert.equal(rows.length, 0);
   assert.equal(send(request).ok, true);
@@ -78,16 +87,25 @@ test('Apps Script authenticates and mirrors create, update and delete without to
   assert.equal(record().mobile_phone, '0240000000');
   assert.equal(record().custom_field_note, "'=1+1");
   assert.equal(record().interest_group_ids, '["group"]');
+  assert.equal(record().family_group_id, 'family-id');
   assert.equal(record().family_group_name, 'Faith Family');
   assert.equal(record().interest_group_names, 'Choir');
+  assert.equal(rows[0].indexOf('family_group_name') + 1, rows[0].indexOf('family_group_id'));
+  assert.equal(rows[0].indexOf('interest_group_names') + 1, rows[0].indexOf('interest_group_ids'));
+  const nameColumn = rows[0].indexOf('family_group_name');
+  for (const row of rows) row.unshift(row.splice(nameColumn, 1)[0]);
   assert.equal(send({ ...request, operation: 'update', payload: { id: 'one', first_name: 'Bea', custom_field_note: '', family_group_name: '', interest_group_names: 'Music, Choir' } }).ok, true);
+  assert.equal(rows[0].indexOf('family_group_name') + 1, rows[0].indexOf('family_group_id'));
   assert.equal(record().first_name, 'Bea');
   assert.equal(record().custom_field_note, '');
   assert.equal(record().family_group_name, '');
   assert.equal(record().interest_group_names, 'Music, Choir');
   assert.equal(record().mobile_phone, '0240000000');
+  assert.equal(record().family_group_id, 'family-id');
   assert.equal(send({ ...request, payload: { id: 'two', first_name: 'Bea', surname: 'Same' }, matchFirst: 'Bea', matchLast: 'Same' }).ok, true);
   assert.equal(rows.length, 3);
+  assert.equal(record().family_group_id, 'family-id');
+  assert.equal(record().interest_group_names, 'Music, Choir');
   assert.equal(send({ ...request, operation: 'delete', payload: { id: 'one' } }).ok, true);
   assert.equal(rows.length, 2);
   assert.equal(send({ ...request, operation: 'delete', payload: { id: 'one' } }).ok, false);

@@ -46,6 +46,7 @@ function handleAppSync_(body) {
         return Object.prototype.hasOwnProperty.call(flat, name) ? flat[name] : '';
       })]);
     }
+    arrangeGroupNameColumns_(sheet);
     return json_({ ok: true, protocol: 'app-sync-v1', action: body.operation, updated: rowIndex > 0 });
   } finally {
     lock.releaseLock();
@@ -61,6 +62,19 @@ function readHeader_(sheet) {
   const lastColumn = sheet.getLastColumn();
   if (lastColumn === 0) return [];
   return sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(String);
+}
+
+function arrangeGroupNameColumns_(sheet) {
+  [
+    ['family_group_name', 'family_group_id'],
+    ['interest_group_names', 'interest_group_ids']
+  ].forEach(function (pair) {
+    const header = readHeader_(sheet);
+    const nameIndex = header.indexOf(pair[0]);
+    const idIndex = header.indexOf(pair[1]);
+    if (nameIndex < 0 || idIndex < 0 || nameIndex + 1 === idIndex) return;
+    sheet.moveColumns(sheet.getRange(1, nameIndex + 1, sheet.getMaxRows(), 1), idIndex + 1);
+  });
 }
 
 // Returns a map of column name -> 0-based index, adding any missing columns to row 1.
