@@ -63,7 +63,7 @@ export default function Sidebar({ mobileOpen, onNavigate }: SidebarProps) {
           </div>
         )}
         <div className="min-w-0">
-          <p className="text-sm font-bold leading-5 tracking-wide">PCG Newlife Congregation, Lapa</p>
+          <p className="text-sm font-bold leading-5 tracking-wide">PCG Newlife Congregation, Lapaz</p>
           <p className="mt-1 text-[11px] leading-4 text-white/70">Abeka District</p>
         </div>
       </div>
