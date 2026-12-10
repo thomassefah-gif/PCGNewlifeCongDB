@@ -53,19 +53,18 @@ export default function Sidebar({ mobileOpen, onNavigate }: SidebarProps) {
         {!logoUnavailable ? (
           <img
             src="/logo.jpg"
-            alt="New Life Congregation shield"
-            className="h-12 w-12 rounded-xl bg-white object-contain p-1"
+            alt="PCG Newlife Congregation shield"
+            className="h-12 w-12 shrink-0 rounded-xl bg-white object-contain p-1"
             onError={() => setLogoUnavailable(true)}
           />
         ) : (
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15 text-white">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white">
             <Church aria-hidden="true" size={25} />
           </div>
         )}
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold tracking-wide">New Life Congregation</p>
-          <p className="mt-1 text-[11px] leading-4 text-white/70">Presbyterian Church of Ghana</p>
-          <p className="text-[11px] leading-4 text-white/70">Ga West Presbytery</p>
+          <p className="text-sm font-bold leading-5 tracking-wide">PCG Newlife Congregation, Lapa</p>
+          <p className="mt-1 text-[11px] leading-4 text-white/70">Abeka District</p>
         </div>
       </div>
 
