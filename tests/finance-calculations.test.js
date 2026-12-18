@@ -121,6 +121,23 @@ test('stored contribution payload rejects negative amounts', () => {
   }), null);
 });
 
+test('tithe payload preserves a selected member id and remains compatible with older entries', () => {
+  const finance = loadCalculations();
+  const payload = finance.decodeFinancePayload('tithe', {
+    receipts: [
+      { contributor: 'Selected Member', memberId: 'member-1', reference: 'T-1', amountCents: 500, paymentMethod: 'Cash' },
+      { contributor: 'Legacy Name', reference: 'T-2', amountCents: 250, paymentMethod: 'Cash' },
+    ],
+    notes: '',
+  });
+  assert.equal(payload.receipts[0].memberId, 'member-1');
+  assert.equal(payload.receipts[1].memberId, undefined);
+  assert.equal(finance.decodeFinancePayload('tithe', {
+    receipts: [{ contributor: 'Member', memberId: 7, reference: '', amountCents: 100, paymentMethod: 'Cash' }],
+    notes: '',
+  }), null);
+});
+
 test('welfare payload accepts a signed opening fund balance and loan balance separately', () => {
   const finance = loadCalculations();
   const payload = finance.decodeFinancePayload('welfare', {

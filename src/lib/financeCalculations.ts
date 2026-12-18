@@ -158,6 +158,8 @@ function isContributionLine(value: unknown): value is ContributionLine {
   if (!value || typeof value !== 'object') return false;
   const line = value as ContributionLine;
   return typeof line.contributor === 'string'
+    && (line.memberId === undefined || line.memberId === null
+      || (typeof line.memberId === 'string' && line.memberId.length > 0))
     && typeof line.reference === 'string'
     && isValidCents(line.amountCents)
     && ['Cash', 'Mobile Money', 'Bank Transfer', 'Cheque'].includes(line.paymentMethod);

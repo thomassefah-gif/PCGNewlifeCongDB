@@ -51,6 +51,7 @@ export interface WelfarePayload {
 
 export interface ContributionLine {
   contributor: string;
+  memberId?: string | null;
   reference: string;
   amountCents: number;
   paymentMethod: PaymentMethod;

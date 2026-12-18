@@ -1,8 +1,10 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import Button from '../ui/Button';
+import { getAllMembers } from '../../lib/queries/members';
 import { calculateDenominationTotal, calculateSundayCash, calculateWelfare, contributionLinesTotal, formatCents, parseAmountToCents, sumCents } from '../../lib/financeCalculations';
 import { PAYMENT_METHODS, type PaymentMethod } from '../../types/contributions';
+import type { Member } from '../../types/member';
 import type {
   ContributionLine,
   DenominationCount,
@@ -43,6 +45,7 @@ interface WelfareTransactionDraft {
 
 interface ContributionLineDraft {
   contributor: string;
+  memberId: string;
   reference: string;
   amount: string;
   paymentMethod: PaymentMethod;
@@ -65,9 +68,10 @@ function moneyDrafts(lines: MoneyLine[]): MoneyLineDraft[] {
   return lines.map((line) => ({ label: line.label, amount: (line.amountCents / 100).toFixed(2), paymentMethod: line.paymentMethod }));
 }
 
-function contributionDrafts(lines: ContributionLine[]): ContributionLineDraft[] {
+function contributionDrafts(lines: ContributionLine[], type: FinanceRecordType): ContributionLineDraft[] {
   return lines.map((line) => ({
     contributor: line.contributor,
+    memberId: line.memberId ?? (type === 'tithe' && line.contributor ? 'other' : ''),
     reference: line.reference,
     amount: (line.amountCents / 100).toFixed(2),
     paymentMethod: line.paymentMethod,
@@ -107,6 +111,7 @@ function contributionLinesFromDrafts(rows: ContributionLineDraft[], section: str
     if (amountCents <= 0) throw new Error(`${section} row ${index + 1} must be greater than zero.`);
     return [{
       contributor: row.contributor.trim(),
+      memberId: row.memberId && row.memberId !== 'other' ? row.memberId : null,
       reference: row.reference.trim(),
       amountCents,
       paymentMethod: row.paymentMethod,
@@ -120,6 +125,9 @@ function append<T>(rows: T[], row: T, setRows: (rows: T[]) => void) {
 
 export default function FinanceEntryForm({ type, initialRecord, existingRecords, saving, onCancel, onSave }: FinanceEntryFormProps) {
   const initialPayload = initialRecord?.payload;
+  const [members, setMembers] = useState<Member[]>([]);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersError, setMembersError] = useState('');
   const [eventDate, setEventDate] = useState(initialRecord?.event_date ?? today());
   const [title, setTitle] = useState(initialRecord?.title ?? `${financeRecordTypeLabel(type)} — ${today()}`);
   const [notes, setNotes] = useState(initialPayload?.notes ?? '');
@@ -140,6 +148,21 @@ export default function FinanceEntryForm({ type, initialRecord, existingRecords,
   const [transactions, setTransactions] = useState<WelfareTransactionDraft[]>(initialRecord?.record_type === 'welfare'
     ? initialRecord.payload.transactions.map((row) => ({ description: row.description, type: row.type, amount: (row.amountCents / 100).toFixed(2) }))
     : [{ description: '', type: 'dues', amount: '' }]);
+  useEffect(() => {
+    if (type !== 'tithe') return;
+    let active = true;
+    setMembersLoading(true);
+    setMembersError('');
+    getAllMembers()
+      .then((rows) => { if (active) setMembers(rows); })
+      .catch((loadError: unknown) => {
+        if (!active) return;
+        console.error('Failed to load members for tithe entry', loadError);
+        setMembersError(loadError instanceof Error ? loadError.message : String(loadError));
+      })
+      .finally(() => { if (active) setMembersLoading(false); });
+    return () => { active = false; };
+  }, [type]);
   const previousWelfareRecord = useMemo(() => {
     if (type !== 'welfare' || !memberName.trim()) return null;
     return existingRecords
@@ -155,10 +178,10 @@ export default function FinanceEntryForm({ type, initialRecord, existingRecords,
   const existingLines = initialRecord?.record_type === 'harvest' || initialRecord?.record_type === 'day_born'
     ? initialRecord.payload.entries
     : initialRecord?.record_type === 'tithe' ? initialRecord.payload.receipts : [];
-  const initialContributionDrafts = contributionDrafts(existingLines);
+  const initialContributionDrafts = contributionDrafts(existingLines, type);
   const [contributionLines, setContributionLines] = useState<ContributionLineDraft[]>(initialContributionDrafts.length
     ? initialContributionDrafts
-    : [{ contributor: '', reference: '', amount: '', paymentMethod: 'Cash' }]);
+    : [{ contributor: '', memberId: '', reference: '', amount: '', paymentMethod: 'Cash' }]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -232,6 +255,18 @@ export default function FinanceEntryForm({ type, initialRecord, existingRecords,
 
   const updateContributionLine = (index: number, patch: Partial<ContributionLineDraft>) => {
     setContributionLines((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row));
+  };
+
+  const selectTitheMember = (index: number, memberId: string) => {
+    const row = contributionLines[index];
+    const selectedMember = members.find((member) => member.id === memberId);
+    const previousMember = members.find((member) => member.id === row.memberId);
+    updateContributionLine(index, {
+      memberId,
+      contributor: selectedMember
+        ? `${selectedMember.first_name ?? ''} ${selectedMember.surname ?? ''}`.trim() || 'Unnamed member'
+        : memberId === 'other' && !previousMember ? row.contributor : '',
+    });
   };
 
   const denominationRowsForPreview: DenominationCount[] = denominations.flatMap((row) => {
@@ -356,9 +391,22 @@ export default function FinanceEntryForm({ type, initialRecord, existingRecords,
 
       {(type === 'harvest' || type === 'day_born' || type === 'tithe') && <section className="space-y-3 rounded-2xl border border-stone-200 p-4">
         <div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">{type === 'tithe' ? 'Tithe receipts' : 'Contributions'}</h3><p className="text-xs text-slate-500">Enter each contribution once; totals update automatically.</p></div>
-          <Button type="button" size="sm" variant="outline" icon={<Plus size={15} />} onClick={() => append(contributionLines, { contributor: '', reference: '', amount: '', paymentMethod: 'Cash' }, setContributionLines)}>Add row</Button></div>
+          <Button type="button" size="sm" variant="outline" icon={<Plus size={15} />} onClick={() => append(contributionLines, { contributor: '', memberId: '', reference: '', amount: '', paymentMethod: 'Cash' }, setContributionLines)}>Add row</Button></div>
+        {type === 'tithe' && membersError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-danger">Could not load the member list: {membersError}. You can still enter a name manually.</p>}
+        {type === 'tithe' && membersLoading && <p className="text-sm text-slate-500">Loading members...</p>}
         {contributionLines.map((row, index) => <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_7rem_10rem_auto]">
-          <input aria-label={`${type} contributor ${index + 1}`} className={fieldClass} placeholder="Contributor name" value={row.contributor} onChange={(event) => updateContributionLine(index, { contributor: event.target.value })} />
+          {type === 'tithe' ? <div>
+            <select aria-label={`Tithe member ${index + 1}`} className={fieldClass} value={row.memberId} onChange={(event) => selectTitheMember(index, event.target.value)}>
+              <option value="">Select a member</option>
+              {row.memberId && row.memberId !== 'other' && !members.some((member) => member.id === row.memberId)
+                && <option value={row.memberId}>{row.contributor} (not in member list)</option>}
+              {members.map((member) => <option key={member.id} value={member.id}>
+                {`${member.first_name ?? ''} ${member.surname ?? ''}`.trim() || 'Unnamed member'}
+              </option>)}
+              <option value="other">Other / visitor</option>
+            </select>
+            {row.memberId === 'other' && <input aria-label={`Tithe contributor ${index + 1}`} className={fieldClass} placeholder="Contributor name" value={row.contributor} onChange={(event) => updateContributionLine(index, { contributor: event.target.value })} />}
+          </div> : <input aria-label={`${type} contributor ${index + 1}`} className={fieldClass} placeholder="Contributor name" value={row.contributor} onChange={(event) => updateContributionLine(index, { contributor: event.target.value })} />}
           <input aria-label={`${type} reference ${index + 1}`} className={fieldClass} placeholder={type === 'tithe' ? 'Receipt number (required)' : 'Reference / notes'} value={row.reference} onChange={(event) => updateContributionLine(index, { reference: event.target.value })} />
           <input aria-label={`${type} amount ${index + 1}`} className={fieldClass} type="number" min="0.01" step="0.01" placeholder="Amount" value={row.amount} onChange={(event) => updateContributionLine(index, { amount: event.target.value })} />
           <select aria-label={`${type} payment method ${index + 1}`} className={fieldClass} value={row.paymentMethod} onChange={(event) => updateContributionLine(index, { paymentMethod: paymentMethod(event.target.value) })}>{paymentOptions}</select>
