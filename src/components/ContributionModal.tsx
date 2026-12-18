@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import Button from './ui/Button';
 import Modal from './ui/Modal';
 import { getAllMembers } from '../lib/queries/members';
+import { parseAmountToCents } from '../lib/financeCalculations';
 import {
   AVAILABLE_CONTRIBUTION_CATEGORIES,
   COLLECTIVE_CONTRIBUTION_CATEGORIES,
@@ -76,10 +77,10 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const value = Number(amount);
+    const amountCents = parseAmountToCents(amount);
     if (!collective && isGuest && !guestName.trim()) return setError('Enter the guest/visitor name.');
     if (!collective && !isGuest && !memberId) return setError('Search and select a member, or choose Guest / Visitor.');
-    if (!Number.isFinite(value) || value <= 0) return setError('Amount must be greater than zero.');
+    if (amountCents === null || amountCents <= 0) return setError('Amount must be greater than zero and have no more than two decimal places.');
     if (!paymentDate) return setError('Payment date is required.');
     setError('');
     const selected = members.find((m) => m.id === memberId);
@@ -91,7 +92,7 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
       guest_name: collective ? COLLECTIVE_CONTRIBUTOR : isGuest ? guestName.trim() : null,
       contributor_name: contributorName,
       category,
-      amount: Math.round(value * 100) / 100,
+      amount: amountCents / 100,
       payment_method: method,
       payment_date: paymentDate,
       reference_number: reference.trim() || null,

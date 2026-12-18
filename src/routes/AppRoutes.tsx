@@ -14,6 +14,7 @@ import ImportsPage from '../pages/ImportsPage';
 import AnnouncementsPage from '../pages/AnnouncementsPage';
 import AttendancePage from '../pages/AttendancePage';
 import ContributionsPage from '../pages/ContributionsPage';
+import FinancePage from '../pages/FinancePage';
 import FieldBuilderPage from '../pages/FieldBuilderPage';
 import { PlaceholderPage } from '../pages/PlaceholderPage';
 import ProtectedRoute from './ProtectedRoute';
@@ -53,6 +54,8 @@ export default function AppRoutes() {
                       ? <AttendancePage />
                     : item.path === '/contributions'
                       ? <ContributionsPage />
+                      : item.path === '/finance'
+                        ? <ProtectedRoute allowedRoles={['admin', 'user', 'viewer']}><FinancePage /></ProtectedRoute>
                     : item.path === '/announcements'
                       ? <AnnouncementsPage />
                         : item.path === '/imports'

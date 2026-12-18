@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   BarChart3,
+  Calculator,
   CalendarCheck,
   ContactRound,
   FileUp,
@@ -28,6 +29,7 @@ export const routeItems: RouteItem[] = [
   { path: '/staff', label: 'Staff Directory', description: 'Staff directory tools will appear here.', icon: UsersRound },
   { path: '/announcements', label: 'Announcements', description: 'Church news and important notices.', icon: Megaphone },
   { path: '/contributions', label: 'Contributions', description: 'Dues, tithes and offerings.', icon: Landmark },
+  { path: '/finance', label: 'Finance Records', description: 'Sunday cash, welfare, harvest and tithe records.', icon: Calculator },
   { path: '/attendance', label: 'Attendance', description: 'Service check-in and attendance tracking.', icon: CalendarCheck },
   { path: '/field-builder', label: 'Field Builder', description: 'Custom contact fields will be managed here.', icon: Settings2, editorOnly: true },
   { path: '/users', label: 'User Management', description: 'System user administration will be available here.', icon: UserRoundCog, adminOnly: true },

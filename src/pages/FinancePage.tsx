@@ -1,0 +1,254 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Eye, FileSpreadsheet, FileText, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
+import Button from '../components/ui/Button';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
+import EmptyState from '../components/ui/EmptyState';
+import FinanceEntryForm from '../components/finance/FinanceEntryForm';
+import FinanceRecordPreview from '../components/finance/FinanceRecordPreview';
+import { useAuth } from '../features/auth/AuthContext';
+import { useToast } from '../components/ui/Toast';
+import { canDelete, canEdit } from '../lib/permissions';
+import { formatCents, financeRecordTotal, financeRecordTypeLabel } from '../lib/financeCalculations';
+import { exportFinanceRecordToExcel, exportFinanceRecordToPDF } from '../lib/financeExports';
+import { createFinanceRecord, deleteFinanceRecord, fetchFinanceRecords, updateFinanceRecord } from '../lib/queries/finance';
+import { FINANCE_RECORD_TYPES, type FinanceRecord, type FinanceRecordType, type NewFinanceRecord } from '../types/finance';
+
+const fieldClass = 'rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20';
+
+function recordSummaryLabel(record: FinanceRecord): string {
+  switch (record.record_type) {
+    case 'sunday_cash': return 'Income';
+    case 'welfare': return 'Closing balance';
+    case 'harvest': return 'Contributions';
+    case 'day_born': return 'Contributions';
+    case 'tithe': return 'Tithe received';
+  }
+}
+
+function titleForType(type: FinanceRecordType): string {
+  return type === 'sunday_cash' ? 'Sunday cash summary'
+    : type === 'welfare' ? 'Welfare / loan entry'
+      : type === 'harvest' ? 'Harvest contribution entry'
+        : type === 'day_born' ? 'Day-born contribution entry'
+          : 'Tithe receipt entry';
+}
+
+export default function FinancePage() {
+  const { user, role } = useAuth();
+  const { showToast } = useToast();
+  const [records, setRecords] = useState<FinanceRecord[]>([]);
+  const [filter, setFilter] = useState<FinanceRecordType | 'all'>('all');
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [formOpen, setFormOpen] = useState(false);
+  const [entryType, setEntryType] = useState<FinanceRecordType>('sunday_cash');
+  const [editing, setEditing] = useState<FinanceRecord | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [preview, setPreview] = useState<FinanceRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FinanceRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const loadId = useRef(0);
+
+  const mayEdit = canEdit(role);
+  const mayDelete = canDelete(role);
+
+  const loadRecords = useCallback(async () => {
+    const requestId = ++loadId.current;
+    setLoading(true);
+    setLoadError('');
+    try {
+      const rows = await fetchFinanceRecords();
+      if (requestId === loadId.current) setRecords(rows);
+    } catch (error) {
+      if (requestId === loadId.current) {
+        console.error('Failed to load finance records', error);
+        setRecords([]);
+        setLoadError(error instanceof Error ? error.message : 'Unable to load finance records.');
+      }
+    } finally {
+      if (requestId === loadId.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRecords();
+    return () => { loadId.current += 1; };
+  }, [loadRecords, refreshVersion]);
+
+  const beginCreate = (type: FinanceRecordType = 'sunday_cash') => {
+    setEntryType(type);
+    setEditing(null);
+    setFormOpen(true);
+  };
+
+  const beginEdit = (record: FinanceRecord) => {
+    setEntryType(record.record_type);
+    setEditing(record);
+    setFormOpen(true);
+  };
+
+  const handleSave = async (input: NewFinanceRecord) => {
+    setSaving(true);
+    try {
+      const saved = editing
+        ? await updateFinanceRecord(editing.id, input)
+        : await createFinanceRecord(input, user?.id ?? null);
+      showToast(editing ? 'Finance entry updated.' : 'Finance entry saved.', 'success');
+      setFormOpen(false);
+      setEditing(null);
+      setPreview(saved);
+      setRefreshVersion((version) => version + 1);
+    } catch (error) {
+      console.error('Failed to save finance record', error);
+      showToast(`Could not save finance entry: ${error instanceof Error ? error.message : String(error)}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await deleteFinanceRecord(deleteTarget.id);
+      showToast('Finance entry deleted.', 'success');
+      setDeleteTarget(null);
+      if (preview?.id === deleteTarget.id) setPreview(null);
+      setRefreshVersion((version) => version + 1);
+    } catch (error) {
+      console.error('Failed to delete finance record', error);
+      showToast(`Could not delete finance entry: ${error instanceof Error ? error.message : String(error)}`, 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const allCounts = FINANCE_RECORD_TYPES.map((type) => ({
+    type,
+    count: records.filter((record) => record.record_type === type).length,
+  }));
+  const month = new Date().toISOString().slice(0, 7);
+  const thisMonthCount = records.filter((record) => record.event_date.startsWith(month)).length;
+  const normalizedSearch = search.trim().toLowerCase();
+  const visibleRecords = records.filter((record) => {
+    if (filter !== 'all' && record.record_type !== filter) return false;
+    if (!normalizedSearch) return true;
+    const terms = [record.title, financeRecordTypeLabel(record.record_type)];
+    switch (record.record_type) {
+      case 'sunday_cash':
+        terms.push(record.payload.serviceName, ...record.payload.income.map((line) => line.label), ...record.payload.expenses.map((line) => line.label));
+        break;
+      case 'welfare':
+        terms.push(record.payload.memberName, ...record.payload.transactions.map((transaction) => transaction.description));
+        break;
+      case 'harvest':
+      case 'day_born':
+        terms.push(...record.payload.entries.flatMap((line) => [line.contributor, line.reference]));
+        break;
+      case 'tithe':
+        terms.push(...record.payload.receipts.flatMap((line) => [line.contributor, line.reference]));
+        break;
+    }
+    return terms.some((term) => term.toLowerCase().includes(normalizedSearch));
+  });
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Finance records</h1>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">Record Sunday cash, welfare and loans, harvest, day-born and tithe entries. Totals are calculated from each entry; example spreadsheet figures are not preloaded.</p>
+        </div>
+        {mayEdit && <Button icon={<Plus size={16} />} onClick={() => beginCreate()}>New finance entry</Button>}
+      </header>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Saved entries</p>
+          <p className="mt-1 text-2xl font-bold text-primaryDark">{records.length}</p>
+        </div>
+        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Entries this month</p>
+          <p className="mt-1 text-2xl font-bold text-primaryDark">{thisMonthCount}</p>
+        </div>
+        {allCounts.map(({ type, count }) => <div key={type} className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{financeRecordTypeLabel(type)}</p>
+          <p className="mt-1 text-xl font-bold text-primaryDark">{count}</p>
+        </div>)}
+      </div>
+
+      {formOpen && <section className="space-y-4 rounded-2xl border border-primary/20 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="text-lg font-semibold text-slate-900">{editing ? 'Edit finance entry' : titleForType(entryType)}</h2>
+            <p className="text-sm text-slate-500">Money is calculated in cents and rounded to two decimal places.</p></div>
+          {!editing && <label className="text-sm font-medium text-slate-700">Entry type
+            <select className={`mt-1 block ${fieldClass}`} value={entryType} onChange={(event) => setEntryType(event.target.value as FinanceRecordType)}>
+              {FINANCE_RECORD_TYPES.map((type) => <option key={type} value={type}>{financeRecordTypeLabel(type)}</option>)}
+            </select>
+          </label>}
+        </div>
+        <FinanceEntryForm
+          key={`${entryType}-${editing?.id ?? 'new'}`}
+          type={entryType}
+          initialRecord={editing}
+          existingRecords={records}
+          saving={saving}
+          onCancel={() => { setFormOpen(false); setEditing(null); }}
+          onSave={handleSave}
+        />
+      </section>}
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-slate-900">Saved finance entries</h2>
+          <div className="flex flex-wrap gap-2">
+            <label className="sr-only" htmlFor="finance-search">Search finance entries</label>
+            <input id="finance-search" className={fieldClass} placeholder="Search title, person or receipt" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <label className="sr-only" htmlFor="finance-type-filter">Filter by entry type</label>
+            <select id="finance-type-filter" className={fieldClass} value={filter} onChange={(event) => setFilter(event.target.value as FinanceRecordType | 'all')}>
+              <option value="all">All entry types</option>
+              {FINANCE_RECORD_TYPES.map((type) => <option key={type} value={type}>{financeRecordTypeLabel(type)}</option>)}
+            </select>
+          </div>
+        </div>
+        {loadError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-danger">Could not load finance records: {loadError}. Confirm that the finance_entries Supabase migration has been applied.</p>}
+        <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white shadow-sm">
+          {loading ? <p className="px-6 py-16 text-center text-sm text-slate-500">Loading finance entries...</p>
+            : visibleRecords.length === 0 ? <EmptyState title={records.length === 0 ? 'No finance entries yet' : 'No matching finance entries'} description={records.length === 0 ? 'Create an entry to see its calculated summary, print view and downloads here.' : 'Try a different search or entry type.'} />
+              : <table className="min-w-full text-sm">
+                <thead className="bg-accent text-left text-xs uppercase tracking-wide text-slate-600"><tr>
+                  <th className="px-4 py-3">Date</th><th className="px-4 py-3">Entry type</th><th className="px-4 py-3">Title</th><th className="px-4 py-3 text-right">Calculated total</th><th className="px-4 py-3 text-right">Actions</th>
+                </tr></thead>
+                <tbody className="divide-y divide-stone-100">{visibleRecords.map((record) => <tr key={record.id} className="hover:bg-primary/5">
+                  <td className="whitespace-nowrap px-4 py-3">{record.event_date}</td>
+                  <td className="px-4 py-3">{financeRecordTypeLabel(record.record_type)}</td>
+                  <td className="min-w-48 px-4 py-3 font-medium text-slate-900">{record.title}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right"><span className="text-xs text-slate-500">{recordSummaryLabel(record)}: </span>{formatCents(financeRecordTotal(record))}</td>
+                  <td className="px-4 py-2"><div className="flex justify-end gap-1">
+                    <Button size="sm" variant="ghost" aria-label={`View ${record.title}`} onClick={() => setPreview(record)}><Eye size={15} /></Button>
+                    <Button size="sm" variant="ghost" aria-label={`Download ${record.title} as PDF`} onClick={() => exportFinanceRecordToPDF(record)}><FileText size={15} /></Button>
+                    <Button size="sm" variant="ghost" aria-label={`Download ${record.title} as Excel`} onClick={() => exportFinanceRecordToExcel(record)}><FileSpreadsheet size={15} /></Button>
+                    <Button size="sm" variant="ghost" aria-label={`Print ${record.title}`} onClick={() => setPreview(record)}><Printer size={15} /></Button>
+                    {mayEdit && <Button size="sm" variant="ghost" aria-label={`Edit ${record.title}`} onClick={() => beginEdit(record)}><Pencil size={15} /></Button>}
+                    {mayDelete && <Button size="sm" variant="ghost" aria-label={`Delete ${record.title}`} onClick={() => setDeleteTarget(record)}><Trash2 size={15} className="text-danger" /></Button>}
+                  </div></td>
+                </tr>)}</tbody>
+              </table>}
+        </div>
+      </section>
+
+      <FinanceRecordPreview record={preview} onClose={() => setPreview(null)} />
+      <ConfirmDialog
+        isOpen={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => void handleDelete()}
+        title="Delete finance entry"
+        message="This permanently removes the saved entry. Continue?"
+        confirmLabel="Delete"
+        loading={deleting}
+      />
+    </div>
+  );
+}

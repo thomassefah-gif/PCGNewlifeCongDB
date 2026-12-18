@@ -14,7 +14,7 @@ Church management application for **New Life Congregation**, Presbyterian Church
 3. Start the development server with `npm run dev`.
 4. Run a production check with `npm run build`.
 
-The database schema and row-level security policies are managed in Supabase. Do not add schema changes through this frontend project.
+The database schema and row-level security policies are managed with the SQL migrations in `supabase/migrations`. Apply the pending migrations to the Supabase project before deploying frontend changes; do not make manual schema changes outside those migrations.
 
 ## Contributions
 
@@ -23,6 +23,14 @@ Search the contributions list by a member's name, then select their name to see 
 Use **Record collection** in the collective section to record separate Sunday Offering and Welfare Dues totals without a member. These entries are included in revenue totals and exports. The existing contributor-name fields store the reserved label `Collective collection` to distinguish them from guests; no member ID is attached. List filters also apply to this section.
 
 The **Contributions dashboard** reports a selected calendar year by payment date, independent of list filters. It shows monthly Sunday offering, welfare, tithe, other categories and total, plus category and payment-method breakdowns and a monthly CSV export. Total Offering includes all contribution categories; the monthly average divides the year's total by 12. The stored category `Welfare Dues` is displayed as Welfare.
+
+After recording or editing a contribution, its receipt opens with print and individual PDF and Excel download options.
+
+## Finance records
+
+The **Finance Records** page stores Sunday cash analyses, welfare/loan entries, harvest and day-born contribution lists, and individual tithe receipt lists in Supabase. It calculates totals from the entered lines, counts cash denominations, reconciles expected and counted cash, and tracks welfare balances and outstanding loans. The optional 48/52 split is based only on the amount entered for that split; it is not assumed to be the full income or net balance. Each saved entry can be reopened, edited by staff, printed, or downloaded as PDF and Excel (.xls). No figures from the example workbook are preloaded.
+
+Apply `supabase/migrations/20261118000000_finance_entries.sql` before using this page. Finance records are visible to admins, users and viewers; only admins and users can create or edit records, and only admins can delete them.
 
 ## Google Sheets sync
 

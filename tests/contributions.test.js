@@ -146,6 +146,7 @@ test('collective records stay separate from member and guest contributions', asy
 
 test('collective form submits the selected category without a member', () => {
   const types = loadModule('../src/types/contributions.ts');
+  const calculations = loadModule('../src/lib/financeCalculations.ts');
   for (const category of ['Sunday Offering', 'Welfare Dues']) {
     let stateIndex = 0;
     let saved;
@@ -162,6 +163,7 @@ test('collective form submits the selected category without a member', () => {
       './ui/Button': { default: 'button-component' },
       './ui/Modal': { default: 'modal-component' },
       '../lib/queries/members': {},
+      '../lib/financeCalculations': calculations,
       '../types/contributions': types,
     });
     const tree = modal.default({ isOpen: true, collective: true, onClose() {}, onSave(data) { saved = data; } });

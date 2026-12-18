@@ -21,7 +21,7 @@ export default function Sidebar({ mobileOpen, onNavigate }: SidebarProps) {
   const visibleRoutes = routeItems.filter((item) =>
     (!item.adminOnly || role === 'admin')
     && (!item.editorOnly || role === 'admin' || role === 'user')
-    && !(role === 'group_leader' && ['/staff', '/contributions'].includes(item.path)),
+    && !(role === 'group_leader' && ['/staff', '/contributions', '/finance'].includes(item.path)),
   );
 
   const handleSignOut = async () => {

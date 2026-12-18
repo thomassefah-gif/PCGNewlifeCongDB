@@ -1,8 +1,9 @@
-import { Printer } from 'lucide-react';
+import { FileSpreadsheet, FileText, Printer } from 'lucide-react';
 import { format, isValid, parseISO } from 'date-fns';
 import Button from './ui/Button';
 import Modal from './ui/Modal';
 import { formatCedi } from '../lib/currency';
+import { exportContributionToExcel, exportContributionToPDF } from '../lib/contributionExports';
 import { contributorName } from '../lib/queries/contributions';
 import { contributionCategoryLabel, type Contribution } from '../types/contributions';
 
@@ -53,8 +54,10 @@ export default function ReceiptModal({ contribution, onClose }: ReceiptModalProp
         {contribution.notes && <p className="text-xs text-slate-500">Notes: {contribution.notes}</p>}
         <p className="text-center text-xs text-slate-400">Thank you for your faithful giving.</p>
       </div>
-      <div className="mt-5 flex justify-end gap-3 print:hidden">
+      <div className="mt-5 flex flex-wrap justify-end gap-2 print:hidden">
         <Button variant="outline" onClick={onClose}>Close</Button>
+        <Button variant="outline" icon={<FileText aria-hidden="true" size={16} />} onClick={() => exportContributionToPDF(contribution)}>Download PDF</Button>
+        <Button variant="outline" icon={<FileSpreadsheet aria-hidden="true" size={16} />} onClick={() => exportContributionToExcel(contribution)}>Download Excel</Button>
         <Button icon={<Printer aria-hidden="true" size={16} />} onClick={() => window.print()}>Print</Button>
       </div>
     </Modal>

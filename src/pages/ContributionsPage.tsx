@@ -116,11 +116,22 @@ export default function ContributionsPage() {
     setSaving(true);
     try {
       const who = [user?.id ?? null, user?.email ?? null, profile?.full_name ?? null] as const;
-      if (editing) await updateContribution(editing.id, data, ...who);
-      else await createContribution(data, ...who);
+      let savedReceipt: Contribution | null = null;
+      if (editing) {
+        await updateContribution(editing.id, data, ...who);
+        savedReceipt = {
+          ...editing,
+          ...data,
+          guest_name: data.contributor_name ?? data.guest_name,
+          members: data.member_id === editing.member_id ? editing.members : null,
+        };
+      } else {
+        savedReceipt = await createContribution(data, ...who);
+      }
       showToast(editing ? 'Contribution updated.' : 'Contribution recorded.', 'success');
       setModalOpen(false);
       setEditing(null);
+      setReceipt(savedReceipt);
       await load();
     } catch (err) {
       console.error('Failed to save contribution', err);
