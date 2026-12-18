@@ -13,6 +13,32 @@ import type {
   WelfareTransaction,
 } from '../types/finance';
 
+export type FinanceReportPeriod = 'day' | 'week' | 'month';
+
+export function financeReportDateRange(date: string, period: FinanceReportPeriod): { start: string; end: string } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const selected = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(selected.getTime()) || selected.toISOString().slice(0, 10) !== date) return null;
+  const start = new Date(selected);
+  const end = new Date(selected);
+  if (period === 'week') {
+    start.setUTCDate(start.getUTCDate() - (start.getUTCDay() + 6) % 7);
+    end.setTime(start.getTime());
+    end.setUTCDate(end.getUTCDate() + 6);
+  } else if (period === 'month') {
+    start.setUTCDate(1);
+    end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  }
+  const startDate = start.toISOString().slice(0, 10);
+  const endDate = end.toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) return null;
+  return { start: startDate, end: endDate };
+}
+
+export function financeRecordsInDateRange(records: FinanceRecord[], range: { start: string; end: string }): FinanceRecord[] {
+  return records.filter((record) => record.event_date >= range.start && record.event_date <= range.end);
+}
+
 export function parseAmountToCents(value: string): number | null {
   const trimmed = value.trim();
   if (!/^(?:\d+|\d*\.\d{1,2})$/.test(trimmed) || trimmed === '.') return null;

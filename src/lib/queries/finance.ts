@@ -41,6 +41,7 @@ export async function fetchFinanceRecords(type?: FinanceRecordType): Promise<Fin
     let query = supabase.from('finance_entries').select('*')
       .order('event_date', { ascending: false })
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .range(start, start + pageSize - 1);
     if (type) query = query.eq('record_type', type);
     const { data, error } = await query;

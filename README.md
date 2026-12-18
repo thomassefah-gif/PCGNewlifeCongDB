@@ -30,6 +30,8 @@ After recording or editing a contribution, its receipt opens with print and indi
 
 The **Finance Records** page stores Sunday cash analyses, welfare/loan entries, harvest and day-born contribution lists, and individual tithe receipt lists in Supabase. It calculates totals from the entered lines, counts cash denominations, reconciles expected and counted cash, and tracks welfare balances and outstanding loans. The optional 48/52 split is based only on the amount entered for that split; it is not assumed to be the full income or net balance. Each saved entry can be reopened, edited by staff, printed, or downloaded as PDF and Excel (.xls). No figures from the example workbook are preloaded.
 
+Use **Print finance records by period** to preview and print every finance entry for a selected day, Monday-to-Sunday week, or calendar month. The report uses entry dates and includes all entry types, regardless of the list's search and type filters. Individual contributions recorded separately on the Contributions page are not included.
+
 Apply `supabase/migrations/20261118000000_finance_entries.sql` before using this page. Finance records are visible to admins, users and viewers; only admins and users can create or edit records, and only admins can delete them.
 
 ## Google Sheets sync

@@ -4,11 +4,12 @@ import Button from '../components/ui/Button';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
 import FinanceEntryForm from '../components/finance/FinanceEntryForm';
+import FinancePeriodReport from '../components/finance/FinancePeriodReport';
 import FinanceRecordPreview from '../components/finance/FinanceRecordPreview';
 import { useAuth } from '../features/auth/AuthContext';
 import { useToast } from '../components/ui/Toast';
 import { canDelete, canEdit } from '../lib/permissions';
-import { formatCents, financeRecordTotal, financeRecordTypeLabel } from '../lib/financeCalculations';
+import { financeReportDateRange, financeRecordsInDateRange, formatCents, financeRecordTotal, financeRecordTypeLabel, type FinanceReportPeriod } from '../lib/financeCalculations';
 import { exportFinanceRecordToExcel, exportFinanceRecordToPDF } from '../lib/financeExports';
 import { createFinanceRecord, deleteFinanceRecord, fetchFinanceRecords, updateFinanceRecord } from '../lib/queries/finance';
 import { FINANCE_RECORD_TYPES, type FinanceRecord, type FinanceRecordType, type NewFinanceRecord } from '../types/finance';
@@ -47,6 +48,11 @@ export default function FinancePage() {
   const [editing, setEditing] = useState<FinanceRecord | null>(null);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<FinanceRecord | null>(null);
+  const [reportPeriod, setReportPeriod] = useState<FinanceReportPeriod>('day');
+  const [reportDate, setReportDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState('');
+  const [report, setReport] = useState<{ records: FinanceRecord[]; start: string; end: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FinanceRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const loadId = useRef(0);
@@ -125,6 +131,30 @@ export default function FinancePage() {
     }
   };
 
+  const previewReport = async () => {
+    setReportError('');
+    const range = financeReportDateRange(reportDate, reportPeriod);
+    if (!range) {
+      setReportError('Choose a valid date for the report.');
+      return;
+    }
+    setReportLoading(true);
+    try {
+      const allRecords = await fetchFinanceRecords();
+      const matchingRecords = financeRecordsInDateRange(allRecords, range);
+      if (matchingRecords.length === 0) {
+        setReportError('No finance entries were found for this period.');
+        return;
+      }
+      setReport({ records: matchingRecords, ...range });
+    } catch (error) {
+      console.error('Failed to load finance report', error);
+      setReportError(`Could not load finance entries: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
   const allCounts = FINANCE_RECORD_TYPES.map((type) => ({
     type,
     count: records.filter((record) => record.record_type === type).length,
@@ -200,6 +230,27 @@ export default function FinancePage() {
         />
       </section>}
 
+      <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">Print finance records by period</h2>
+          <p className="text-sm text-slate-500">Includes all entries on this page by entry date, regardless of search or type filters. Weeks run Monday to Sunday. Contributions recorded separately on the Contributions page are not included.</p>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-sm font-medium text-slate-700">Period
+            <select className={`mt-1 block ${fieldClass}`} value={reportPeriod} disabled={reportLoading} onChange={(event) => { setReportPeriod(event.target.value as FinanceReportPeriod); setReportError(''); }}>
+              <option value="day">Day</option>
+              <option value="week">Week</option>
+              <option value="month">Month</option>
+            </select>
+          </label>
+          <label className="text-sm font-medium text-slate-700">{reportPeriod === 'day' ? 'Date' : `Any date in the ${reportPeriod}`}
+            <input className={`mt-1 block ${fieldClass}`} type="date" value={reportDate} disabled={reportLoading} onChange={(event) => { setReportDate(event.target.value); setReportError(''); }} />
+          </label>
+          <Button type="button" variant="outline" icon={<Printer size={16} />} loading={reportLoading} onClick={() => void previewReport()}>Preview report</Button>
+        </div>
+        {reportError && <p role="alert" className="text-sm font-medium text-danger">{reportError}</p>}
+      </section>
+
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-slate-900">Saved finance entries</h2>
@@ -240,6 +291,7 @@ export default function FinancePage() {
       </section>
 
       <FinanceRecordPreview record={preview} onClose={() => setPreview(null)} />
+      {report && <FinancePeriodReport {...report} onClose={() => setReport(null)} />}
       <ConfirmDialog
         isOpen={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}

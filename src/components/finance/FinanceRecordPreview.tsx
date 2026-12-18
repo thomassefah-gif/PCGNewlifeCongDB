@@ -25,9 +25,7 @@ function DetailTable({ headers, rows }: { headers: string[]; rows: string[][] })
   </div>;
 }
 
-export default function FinanceRecordPreview({ record, onClose }: FinanceRecordPreviewProps) {
-  if (!record) return null;
-
+export function FinanceRecordContents({ record }: { record: FinanceRecord }) {
   let summary: [string, string][];
   let details: { title: string; headers: string[]; rows: string[][] }[];
   switch (record.record_type) {
@@ -112,15 +110,7 @@ export default function FinanceRecordPreview({ record, onClose }: FinanceRecordP
   }
 
   return (
-    <Modal isOpen onClose={onClose} title="Finance entry" maxWidth="xl">
-      <style>{`@media print {
-        body * { visibility: hidden !important; }
-        #finance-record-print, #finance-record-print * { visibility: visible !important; }
-        #finance-record-print { position: fixed; inset: 0; overflow: auto; padding: 18px; background: #fff; }
-        #finance-record-print table { width: 100%; border-collapse: collapse; }
-        #finance-record-print th, #finance-record-print td { border: 1px solid #d6d3d1; padding: 5px; }
-      }`}</style>
-      <div id="finance-record-print" className="space-y-5">
+      <div className="space-y-5">
         <header className="border-b border-stone-200 pb-4 text-center">
           <h2 className="text-xl font-bold text-primaryDark">PCG Newlife Congregation</h2>
           <p className="text-xs text-slate-500">Abeka District</p>
@@ -136,6 +126,24 @@ export default function FinanceRecordPreview({ record, onClose }: FinanceRecordP
           <DetailTable headers={section.headers} rows={section.rows} />
         </section>)}
         {record.payload.notes && <section><h4 className="font-semibold">Notes</h4><p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{record.payload.notes}</p></section>}
+      </div>
+  );
+}
+
+export default function FinanceRecordPreview({ record, onClose }: FinanceRecordPreviewProps) {
+  if (!record) return null;
+
+  return (
+    <Modal isOpen onClose={onClose} title="Finance entry" maxWidth="xl">
+      <style>{`@media print {
+        body * { visibility: hidden !important; }
+        #finance-record-print, #finance-record-print * { visibility: visible !important; }
+        #finance-record-print { position: fixed; inset: 0; overflow: auto; padding: 18px; background: #fff; }
+        #finance-record-print table { width: 100%; border-collapse: collapse; }
+        #finance-record-print th, #finance-record-print td { border: 1px solid #d6d3d1; padding: 5px; }
+      }`}</style>
+      <div id="finance-record-print">
+        <FinanceRecordContents record={record} />
       </div>
       <div className="mt-5 flex flex-wrap justify-end gap-2 print:hidden">
         <Button type="button" variant="outline" icon={<FileText size={16} />} onClick={() => exportFinanceRecordToPDF(record)}>Download PDF</Button>
