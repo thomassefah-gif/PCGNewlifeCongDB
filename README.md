@@ -1,6 +1,6 @@
-# New Life Congregation CMS
+# PCG Newlife Congregation CMS
 
-Church management application for **New Life Congregation**, Presbyterian Church of Ghana — Ga West Presbytery.
+Church management application for **PCG Newlife Congregation**, Abeka District.
 
 ## Requirements
 

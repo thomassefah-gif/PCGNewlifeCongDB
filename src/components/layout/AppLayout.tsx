@@ -23,7 +23,7 @@ export default function AppLayout() {
           <Outlet />
         </main>
         <footer className="px-4 pb-6 text-center text-xs text-slate-500 sm:px-7 lg:px-10">
-          New Life Congregation <span aria-hidden="true">·</span> Presbyterian Church of Ghana — Ga West Presbytery
+          PCG Newlife Congregation <span aria-hidden="true">·</span> Abeka District
         </footer>
       </div>
     </div>

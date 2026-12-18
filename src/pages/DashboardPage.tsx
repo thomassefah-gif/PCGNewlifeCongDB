@@ -141,7 +141,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <header className="flex flex-col justify-between gap-4 rounded-2xl bg-gradient-to-r from-primary/10 via-white to-amber-50 p-4 ring-1 ring-stone-200/70 sm:p-6 xl:flex-row xl:items-end">
-        <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Church overview</p><h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Dashboard</h1><p className="mt-1 text-sm text-slate-600">New Life Congregation — Community Management Overview</p></div>
+        <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Church overview</p><h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Dashboard</h1><p className="mt-1 text-sm text-slate-600">PCG Newlife Congregation — Community Management Overview</p></div>
         <div className="flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto rounded-2xl border border-stone-200/80 bg-white p-2 shadow-sm sm:flex-wrap sm:overflow-visible [&>button]:shrink-0 [&>button]:whitespace-nowrap">
           {([
             ['all', 'All time'], ['this-year', 'This year'], ['last-year', 'Last year'], ['last-2', 'Last 2 years'], ['last-5', 'Last 5 years'],

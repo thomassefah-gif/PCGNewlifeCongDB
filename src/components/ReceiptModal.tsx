@@ -36,8 +36,8 @@ export default function ReceiptModal({ contribution, onClose }: ReceiptModalProp
       }`}</style>
       <div id="receipt-print" className="space-y-4">
         <div className="text-center">
-          <h3 className="text-lg font-bold text-primaryDark">New Life Congregation</h3>
-          <p className="text-xs text-slate-500">Presbyterian Church of Ghana, Ga West Presbytery</p>
+          <h3 className="text-lg font-bold text-primaryDark">PCG Newlife Congregation</h3>
+          <p className="text-xs text-slate-500">Abeka District</p>
         </div>
         <dl className="divide-y divide-stone-200 text-sm">
           {rows.map(([label, value]) => (

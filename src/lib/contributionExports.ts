@@ -30,11 +30,11 @@ export function exportContributionToPDF(contribution: Contribution): void {
   document.setFont('helvetica', 'bold');
   document.setFontSize(16);
   document.setTextColor(29, 78, 216);
-  document.text('New Life Congregation', 15, 23);
+  document.text('PCG Newlife Congregation', 15, 23);
   document.setFont('helvetica', 'normal');
   document.setFontSize(9);
   document.setTextColor(75, 85, 99);
-  document.text('Presbyterian Church of Ghana — Ga West Presbytery', 15, 30);
+  document.text('Abeka District', 15, 30);
   document.setFont('helvetica', 'bold');
   document.setFontSize(14);
   document.setTextColor(31, 41, 55);
@@ -68,7 +68,7 @@ export function exportContributionToPDF(contribution: Contribution): void {
 
 export function exportContributionToExcel(contribution: Contribution): void {
   const rows: unknown[][] = [
-    ['New Life Congregation — Contribution receipt'],
+    ['PCG Newlife Congregation — Contribution receipt'],
     ...receiptRows(contribution),
     ['Amount (GH₵)', contribution.amount],
     ['Notes', contribution.notes ?? ''],

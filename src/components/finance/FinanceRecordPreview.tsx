@@ -122,8 +122,8 @@ export default function FinanceRecordPreview({ record, onClose }: FinanceRecordP
       }`}</style>
       <div id="finance-record-print" className="space-y-5">
         <header className="border-b border-stone-200 pb-4 text-center">
-          <h2 className="text-xl font-bold text-primaryDark">New Life Congregation</h2>
-          <p className="text-xs text-slate-500">Presbyterian Church of Ghana — Ga West Presbytery</p>
+          <h2 className="text-xl font-bold text-primaryDark">PCG Newlife Congregation</h2>
+          <p className="text-xs text-slate-500">Abeka District</p>
           <h3 className="mt-4 text-lg font-semibold text-slate-900">{record.title}</h3>
           <p className="text-sm text-slate-500">{financeRecordTypeLabel(record.record_type)} · {record.event_date}</p>
         </header>

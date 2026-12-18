@@ -63,8 +63,8 @@ export default function Header({ onMenuClick }: HeaderProps) {
             <p className="max-w-40 truncate text-xs font-semibold text-slate-800">{accountLabel}</p>
             <p className="mt-0.5 text-[11px] capitalize text-slate-500">{profile?.role ?? 'Church account'}</p>
           </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-xs font-bold tracking-wide text-white" aria-label="New Life Congregation">
-            {initials || 'NL'}
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-xs font-bold tracking-wide text-white" aria-label="PCG Newlife Congregation">
+            {initials || 'PCG'}
           </div>
           <Button
             type="button"

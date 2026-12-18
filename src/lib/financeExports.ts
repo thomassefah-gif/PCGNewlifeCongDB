@@ -115,11 +115,11 @@ export function exportFinanceRecordToPDF(record: FinanceRecord): void {
   document.setFont('helvetica', 'bold');
   document.setFontSize(16);
   document.setTextColor(29, 78, 216);
-  document.text('New Life Congregation', 15, 23);
+  document.text('PCG Newlife Congregation', 15, 23);
   document.setFont('helvetica', 'normal');
   document.setFontSize(9);
   document.setTextColor(75, 85, 99);
-  document.text('Presbyterian Church of Ghana — Ga West Presbytery', 15, 30);
+  document.text('Abeka District', 15, 30);
   document.setFont('helvetica', 'bold');
   document.setFontSize(13);
   document.setTextColor(31, 41, 55);
@@ -168,7 +168,7 @@ export function exportFinanceRecordToPDF(record: FinanceRecord): void {
 
 export function exportFinanceRecordToExcel(record: FinanceRecord): void {
   const summaryRows: unknown[][] = [
-    ['New Life Congregation — Finance record'],
+    ['PCG Newlife Congregation — Finance record'],
     ['Record type', financeRecordTypeLabel(record.record_type)],
     ['Title', record.title],
     ['Date', displayDate(record.event_date)],

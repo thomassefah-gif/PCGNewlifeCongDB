@@ -42,8 +42,8 @@ export default function LoginPage() {
           <div className="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-white p-2 text-primary">
             {logoUnavailable ? <Church aria-hidden="true" size={30} /> : <img src="/logo.jpg" alt="Presbyterian Church of Ghana logo" className="h-full w-full object-contain" onError={() => setLogoUnavailable(true)} />}
           </div>
-          <h1 className="mt-4 text-xl font-bold tracking-tight">New Life Congregation</h1>
-          <p className="mt-1 text-sm text-white/75">Presbyterian Church of Ghana — Ga West Presbytery</p>
+          <h1 className="mt-4 text-xl font-bold tracking-tight">PCG Newlife Congregation</h1>
+          <p className="mt-1 text-sm text-white/75">Abeka District</p>
         </div>
 
         <form className="space-y-5 px-7 py-8 sm:px-10" onSubmit={handleSubmit(onSubmit)} noValidate>
