@@ -40,6 +40,14 @@ Apply `supabase/migrations/20261118000000_finance_entries.sql` before using this
 
 The explicitly requested cleanup `supabase/migrations/20261219000000_remove_overlapping_contributions.sql` permanently deletes **all** historical Contributions records in the Tithe, Welfare Dues, Sunday Offering and Harvest Seed categories, even when no matching Finance Record exists. Back up the data before applying it. Until applied, those historical records remain in Contributions totals alongside Finance Records.
 
+## Backups and recovery
+
+- Apply `supabase/migrations/20261219010000_finance_backup.sql` in the Supabase SQL Editor. Do not rerun the destructive cleanup migration.
+- An active admin can use **Finance Records → Download finance backup**. The JSON file contains all columns from `finance_entries` and `contributions` as a single database snapshot, independent of page filters. Confirm that the download exists and store dated copies securely off-site. It contains sensitive financial and personal information.
+- This download is manual, not automatic. It does not contain members, profiles, users, database schema, storage objects, or project settings. It is not a full disaster-recovery backup. A database administrator must restore it manually, after checking schema compatibility and referenced members and users; restore to a separate test database first and do not overwrite newer records without review.
+- Supabase Free does not provide automatic database backups. Regularly make separate full database dumps using Supabase's [backup and restore instructions](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore), keep encrypted off-site copies, and periodically test restoration. The CLI guide requires Docker and appropriate database access. Database dumps do not include Storage objects; back those up separately. Never paste passwords or access tokens into chat, source code, or backup instructions.
+- A backup can only recover data that existed when it was made. It cannot recover records deleted before that backup. An application crash alone normally does not delete data already stored in Supabase.
+
 ## Google Sheets sync
 
 Member form saves are mirrored to a separate `App Members` worksheet, not the Google Form responses tab. Standard form fields are sent as columns, and custom fields use `custom_field_` followed by their field key. Family and interest group name columns appear immediately before their corresponding ID columns; the parent relationship is stored by ID and arrays are stored as JSON. Existing sheet rows receive the group names when the member is next saved in the app. The app warns if the member was saved in Supabase but the sheet did not confirm the sync. To retry a failed create or update, edit and save that member again; a failed deletion must be reconciled in the sheet.

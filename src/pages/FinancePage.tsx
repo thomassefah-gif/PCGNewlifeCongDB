@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Eye, FileSpreadsheet, FileText, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
+import { Download, Eye, FileSpreadsheet, FileText, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import Button from '../components/ui/Button';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
@@ -13,6 +13,7 @@ import { canDelete, canEdit } from '../lib/permissions';
 import { dayBornTotals, financeReportDateRange, financeRecordsInDateRange, formatCents, financeRecordTotal, financeRecordTypeLabel, type FinanceReportPeriod } from '../lib/financeCalculations';
 import { exportFinanceRecordToExcel, exportFinanceRecordToPDF } from '../lib/financeExports';
 import { createFinanceRecord, deleteFinanceRecord, fetchFinanceRecords, updateFinanceRecord } from '../lib/queries/finance';
+import { downloadFinanceBackup, fetchFinanceBackup } from '../lib/queries/financeBackup';
 import { DAY_BORN_DAYS, FINANCE_RECORD_TYPES, type FinanceRecord, type FinanceRecordType, type NewFinanceRecord } from '../types/finance';
 
 const fieldClass = 'rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20';
@@ -53,6 +54,7 @@ export default function FinancePage() {
   const [reportPeriod, setReportPeriod] = useState<FinanceReportPeriod>('day');
   const [reportDate, setReportDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [reportLoading, setReportLoading] = useState(false);
+  const [backupLoading, setBackupLoading] = useState(false);
   const [reportError, setReportError] = useState('');
   const [report, setReport] = useState<{ records: FinanceRecord[]; start: string; end: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FinanceRecord | null>(null);
@@ -165,6 +167,20 @@ export default function FinancePage() {
     }
   };
 
+  const downloadBackup = async () => {
+    setBackupLoading(true);
+    try {
+      const backup = await fetchFinanceBackup();
+      downloadFinanceBackup(backup);
+      showToast(`Backup download started: ${backup.financeCount} finance entries and ${backup.contributionCount} contributions. Confirm the file saved securely.`, 'success');
+    } catch (error) {
+      console.error('Failed to download finance backup', error);
+      showToast(`Could not download finance backup: ${error instanceof Error ? error.message : String(error)}`, 'error');
+    } finally {
+      setBackupLoading(false);
+    }
+  };
+
   const allCounts = FINANCE_RECORD_TYPES.map((type) => ({
     type,
     count: records.filter((record) => record.record_type === type).length,
@@ -207,8 +223,12 @@ export default function FinancePage() {
           <h1 className="text-2xl font-bold text-slate-900">Finance records</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">Record Sunday cash, welfare, harvest, day-born and tithe entries. Totals are calculated from each entry; example spreadsheet figures are not preloaded.</p>
         </div>
-        {mayEdit && <Button icon={<Plus size={16} />} onClick={() => beginCreate(filter === 'all' ? 'sunday_cash' : filter)}>New finance entry</Button>}
+        <div className="flex flex-wrap gap-2">
+          {role === 'admin' && <Button variant="outline" icon={<Download size={16} />} loading={backupLoading} onClick={() => void downloadBackup()}>Download finance backup</Button>}
+          {mayEdit && <Button icon={<Plus size={16} />} onClick={() => beginCreate(filter === 'all' ? 'sunday_cash' : filter)}>New finance entry</Button>}
+        </div>
       </header>
+      {role === 'admin' && <p className="text-xs text-slate-500">The backup contains finance entries and contributions only. Store it securely and make separate full-database backups; restoration requires a database administrator.</p>}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
