@@ -1,6 +1,7 @@
 import { logAuditEvent } from './auditlogs';
 import { supabase } from '../supabaseClient';
 import { decodeFinancePayload } from '../financeCalculations';
+import { createSheetFinanceRecord, validateFinanceSheet } from '../financeSheets';
 import type { FinanceRecord, FinanceRecordType, NewFinanceRecord } from '../../types/finance';
 
 function toError(error: { message?: string; details?: string }): Error {
@@ -21,6 +22,21 @@ function normalizeFinanceRecord(value: unknown): FinanceRecord {
     || typeof row.updated_at !== 'string'
     || (row.created_by !== null && typeof row.created_by !== 'string')) {
     throw new Error('Finance record returned from the database is incomplete or malformed.');
+  }
+  if ('sheet' in payload && payload.sheet !== undefined) {
+    const sheet = validateFinanceSheet(payload.sheet);
+    if (sheet.kind !== type) throw new Error('Finance sheet type does not match the record type.');
+    const expected = createSheetFinanceRecord(sheet, row.event_date, row.title, payload.notes).payload;
+    const stable = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(stable);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, stable(item)]));
+      }
+      return value;
+    };
+    if (JSON.stringify(stable(payload)) !== JSON.stringify(stable(expected))) {
+      throw new Error('Finance sheet data does not match its saved totals. Contact an administrator.');
+    }
   }
   return {
     id: row.id,

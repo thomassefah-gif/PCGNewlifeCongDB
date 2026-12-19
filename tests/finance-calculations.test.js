@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { createElement } from 'react';
+import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as jsxRuntime from 'react/jsx-runtime';
+import * as zod from 'zod';
+import { jsPDF } from 'jspdf';
+import { autoTable } from 'jspdf-autotable';
 import { JsxEmit, ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 
 function loadCalculations() {
@@ -23,7 +27,23 @@ function loadCalculations() {
   return exports;
 }
 
-function loadExports(browser) {
+function loadSheets() {
+  const source = readFileSync(new URL('../src/lib/financeSheets.ts', import.meta.url), 'utf8');
+  const js = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 } }).outputText;
+  const exports = {};
+  runInNewContext(js, {
+    exports,
+    require(name) {
+      if (name === 'zod') return zod;
+      if (name === './financeCalculations') return loadCalculations();
+      if (name === '../types/finance') return { DAY_BORN_DAYS: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] };
+      throw new Error(`Unexpected dependency: ${name}`);
+    },
+  });
+  return exports;
+}
+
+function loadExports(browser, pdf = {}) {
   const source = readFileSync(new URL('../src/lib/financeExports.ts', import.meta.url), 'utf8');
   const js = transpileModule(source, {
     compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 },
@@ -40,9 +60,10 @@ function loadExports(browser) {
       if (name === 'date-fns') {
         return { format: () => '01 Jan 2026', parseISO: () => new Date(), isValid: () => true };
       }
-      if (name === 'jspdf') return { jsPDF: class JsPDF {} };
-      if (name === 'jspdf-autotable') return { __esModule: true, default: () => {} };
+      if (name === 'jspdf') return { jsPDF: pdf.jsPDF ?? class JsPDF {} };
+      if (name === 'jspdf-autotable') return { __esModule: true, default: pdf.autoTable ?? (() => {}) };
       if (name === './financeCalculations') return calculations;
+      if (name === './financeSheets') return loadSheets();
       throw new Error(`Unexpected dependency: ${name}`);
     },
   });
@@ -128,6 +149,7 @@ test('finance records fetch includes all pages with a stable tie-breaking order'
       if (name === '../supabaseClient') return { supabase };
       if (name === './auditlogs') return {};
       if (name === '../financeCalculations') return loadCalculations();
+      if (name === '../financeSheets') return loadSheets();
       throw new Error(`Unexpected dependency: ${name}`);
     },
   });
@@ -160,9 +182,11 @@ test('combined finance report renders the details and notes of every matching en
   const icons = { Printer: () => null, FileText: () => null, FileSpreadsheet: () => null };
   const preview = loadComponent('../src/components/finance/FinanceRecordPreview.tsx', {
     'lucide-react': icons,
+    'react-dom': { createPortal: (element) => element },
     '../ui/Button': button,
     '../ui/Modal': { __esModule: true, default: () => null },
     '../../lib/financeCalculations': loadCalculations(),
+    '../../lib/financeSheets': loadSheets(),
     '../../lib/financeExports': {},
   });
   const report = loadComponent('../src/components/finance/FinancePeriodReport.tsx', {
@@ -327,4 +351,151 @@ test('Excel export creates an escaped multi-sheet Excel workbook download', asyn
   assert.match(xml, /Harvest &amp; Thanks/);
   assert.match(xml, /A&amp;B &lt;Family&gt;/);
   assert.match(xml, /<Data ss:Type="Number">1\.23<\/Data>/);
+});
+
+const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const noCount = [];
+const sundaySheet = () => ({
+  kind: 'sunday_cash',
+  receipts: [{ label: 'Tithe', firstCents: 101, secondCents: 0 }, { label: 'Appeal', firstCents: 1, secondCents: 0 }],
+  payments: [{ label: 'Transport', amountCents: 25 }], denominations: noCount,
+  chequeCents: 0, mobileMoneyCents: 0, bankCents: 0, otherCurrencyCents: 0, otherCurrencyDescription: '',
+  harvestReturns: [{ title: 'Special harvest', receipts: [{ label: 'Service', amountCents: 105 }], expensesCents: 20 }],
+});
+const welfareSheet = () => ({
+  kind: 'welfare', openingBalanceCents: -100,
+  transactions: [{ date: '2026-01-03', remarks: 'Payment', creditCents: 250, debitCents: 0 },
+    { date: '2026-02-01', remarks: 'Expense', creditCents: 0, debitCents: 300 }],
+  denominations: noCount,
+});
+const harvestSheet = () => ({
+  kind: 'harvest', dates: ['2026-01-01', '2026-02-01'],
+  days: days.map((day, i) => ({ day, amountsCents: i === 0 ? [101, 200] : [0, 0], appealCents: i === 1 ? 4 : 0 })),
+  revivalCents: 0, thanksgivingCents: 0, denominations: noCount, mobileMoneyCents: 200, countDate: '2026-02-01',
+});
+
+test('three sheet reports calculate totals, shares, balances and cash-count differences', () => {
+  const sheets = loadSheets();
+  const summary = (sheet) => Object.fromEntries(sheets.financeSheetReport(sheets.validateFinanceSheet(sheet)).summary);
+  const sunday = summary(sundaySheet());
+  assert.equal(sunday['Total proceeds'], 'GH₵ 1.02');
+  assert.equal(sunday['Net proceeds'], 'GH₵ 0.77');
+  assert.equal(sunday['48% of receipts'], 'GH₵ 0.49');
+  assert.equal(sunday['52% of receipts'], 'GH₵ 0.53');
+  const allocations = sheets.allocateSundayShares([1, 1, 1]);
+  assert.equal(allocations.reduce((sum, item) => sum + item.share48, 0), 1);
+  assert.equal(allocations.reduce((sum, item) => sum + item.share52, 0), 2);
+  const returns = sheets.financeSheetReport(sundaySheet()).details.find((detail) => detail.title === 'Special harvest');
+  assert.equal(returns.rows.find((row) => row[0] === 'National return (10%)')[1], 'GH₵ 0.11');
+  assert.equal(returns.rows.find((row) => row[0] === 'Net harvest')[1], 'GH₵ 0.74');
+  assert.equal(summary(welfareSheet())['Welfare balance'], 'GH₵ -1.50');
+  const harvest = summary(harvestSheet());
+  assert.equal(harvest['Total proceeds'], 'GH₵ 3.05');
+  assert.equal(harvest['National return (10%)'], 'GH₵ 0.31');
+  assert.equal(harvest['Net harvest'], 'GH₵ 2.74');
+  assert.equal(harvest['Difference for cash-count date'], 'GH₵ 0.00');
+  const rows = sheets.financeSheetReport(harvestSheet()).details[0].rows;
+  assert.equal(rows[0][rows[0].length - 1], '1');
+  assert.equal(rows[1][rows[1].length - 1], '2');
+  assert.equal(rows[2][rows[2].length - 1], '—');
+  const record = sheets.createSheetFinanceRecord(harvestSheet(), '2026-01-01', 'Harvest', '');
+  const dayTotals = sheets.harvestDayTotals([record]);
+  assert.equal(dayTotals.Sunday, 301);
+  assert.equal(dayTotals.Monday, 4);
+  assert.equal(dayTotals.Tuesday, 0);
+});
+
+test('sheet validation rejects invalid dates, duplicate dates, inconsistent rows and overflow', () => {
+  const sheets = loadSheets();
+  assert.throws(() => sheets.validateFinanceSheet({ ...welfareSheet(), transactions: [{ date: '2026-02-29', remarks: 'x', creditCents: 1, debitCents: 0 }] }), /Invalid date/);
+  assert.throws(() => sheets.validateFinanceSheet({ ...harvestSheet(), dates: ['2026-01-01', '2026-01-01'] }), /unique/);
+  assert.throws(() => sheets.validateFinanceSheet({ ...harvestSheet(), days: harvestSheet().days.slice(1) }), /7/);
+  assert.throws(() => sheets.validateFinanceSheet({ ...harvestSheet(), countDate: '2026-03-01' }), /invalid/);
+  assert.throws(() => sheets.validateFinanceSheet({ ...sundaySheet(), receipts: [{ label: 'x', firstCents: Number.MAX_SAFE_INTEGER, secondCents: 1 }] }), /safe money limit/);
+});
+
+test('all three sheet forms render their key editable fields without sample amounts', () => {
+  const source = readFileSync(new URL('../src/components/finance/SheetFinanceForm.tsx', import.meta.url), 'utf8');
+  const js = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022, jsx: JsxEmit.ReactJSX } }).outputText;
+  const exports = {};
+  runInNewContext(js, { exports, require(name) {
+    if (name === 'react') return React;
+    if (name === 'react/jsx-runtime') return jsxRuntime;
+    if (name === 'lucide-react') return { Plus: () => null, Trash2: () => null };
+    if (name === 'zod') return zod;
+    if (name === '../ui/Button') return { __esModule: true, default: ({ children }) => createElement('button', null, children) };
+    if (name === '../../lib/financeCalculations') return loadCalculations();
+    if (name === '../../lib/financeSheets') return loadSheets();
+    if (name === '../../types/finance') return { DAY_BORN_DAYS: days };
+    throw new Error(`Unexpected dependency: ${name}`);
+  } });
+  for (const [type, labels] of [
+    ['sunday_cash', ['Service receipts', 'Cash out', 'Harvest returns', '1st', '2nd']],
+    ['welfare', ['Welfare analysis', 'Opening balance', 'Credit', 'Debit']],
+    ['harvest', ['Day-born contributions', 'Sunday', 'Monday', 'Saturday', 'Day total', 'Thanksgiving offering']],
+  ]) {
+    const html = renderToStaticMarkup(createElement(exports.default, { type, saving: false, onCancel() {}, async onSave() {} }));
+    for (const label of labels) assert.ok(html.includes(label), `${type}: ${label}`);
+    assert.ok(!html.includes('value="123.45"'));
+  }
+});
+
+test('sheet payloads round-trip through database decoding and reject inconsistent mirrored values', async () => {
+  const sheets = loadSheets();
+  const calculations = loadCalculations();
+  const source = readFileSync(new URL('../src/lib/queries/finance.ts', import.meta.url), 'utf8');
+  const js = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 } }).outputText;
+  let data = [];
+  const supabase = { from: () => ({ select() { return this; }, order() { return this; }, range() { return Promise.resolve({ data, error: null }); } }) };
+  const exports = {};
+  runInNewContext(js, { exports, require(name) {
+    if (name === '../supabaseClient') return { supabase };
+    if (name === './auditlogs') return {};
+    if (name === '../financeCalculations') return calculations;
+    if (name === '../financeSheets') return sheets;
+    throw new Error(`Unexpected dependency: ${name}`);
+  } });
+  for (const sheet of [sundaySheet(), welfareSheet(), harvestSheet()]) {
+    const input = sheets.createSheetFinanceRecord(sheet, '2026-01-01', 'Record', 'Note');
+    data = [{ ...input, id: 'id', created_by: null, created_at: '2026-01-01', updated_at: '2026-01-01' }];
+    const [saved] = await exports.fetchFinanceRecords();
+    assert.equal(JSON.stringify(saved.payload.sheet), JSON.stringify(sheet));
+    assert.equal(saved.payload.notes, 'Note');
+    if (sheet.kind === 'harvest') {
+      data[0].payload.entries[0].amountCents += 1;
+      await assert.rejects(exports.fetchFinanceRecords(), /does not match/);
+    }
+  }
+});
+
+test('new sheet Excel export preserves numeric amounts and the harvest grid', async () => {
+  let blob;
+  const browser = {
+    URL: { createObjectURL(value) { blob = value; return 'blob:x'; }, revokeObjectURL() {} },
+    document: { body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {}, style: {} }) },
+    window: { setTimeout(callback) { callback(); } },
+  };
+  const input = loadSheets().createSheetFinanceRecord(harvestSheet(), '2026-01-01', 'Harvest', 'Notes');
+  loadExports(browser).exportFinanceRecordToExcel({ ...input, id: 'id', created_by: null, created_at: '', updated_at: '' });
+  const xml = await blob.text();
+  for (const text of ['2026-02-01', 'Sunday', 'Appeal / envelopes', 'National return (10%)', 'Notes']) assert.ok(xml.includes(text), text);
+  assert.match(xml, /<Data ss:Type="Number">1\.01<\/Data>/);
+});
+
+test('new sheet PDF includes summary and detail rows', () => {
+  let output;
+  class CapturingPDF extends jsPDF {
+    constructor(options) {
+      super(options);
+      this.save = () => { output = this.output(); return this; };
+    }
+  }
+  const input = loadSheets().createSheetFinanceRecord(harvestSheet(), '2026-01-01', 'Harvest report', 'A note');
+  loadExports({}, { jsPDF: CapturingPDF, autoTable }).exportFinanceRecordToPDF({
+    ...input, id: 'id', created_by: null, created_at: '', updated_at: '',
+  });
+  assert.ok(output.startsWith('%PDF-'));
+  for (const text of ['Harvest report', 'National return', 'Day-born contributions', 'Sunday', '2026-02-01', 'A note']) {
+    assert.ok(output.includes(text), text);
+  }
 });

@@ -13,7 +13,7 @@ import { useAuth } from '../features/auth/AuthContext';
 import { exportToCSV } from '../lib/csv';
 import { contributionsForGroup } from '../lib/contributionAnalytics';
 import { formatCedi } from '../lib/currency';
-import { financeGivingTotal, financeRecordTypeLabel, formatCents, sumCents } from '../lib/financeCalculations';
+import { financeDayBornByDate, financeDayBornTotal, financeGivingByDate, financeGivingTotal, financeRecordTypeLabel, formatCents, sumCents, sundayReceiptCategory } from '../lib/financeCalculations';
 import { fetchFinanceRecords } from '../lib/queries/finance';
 import type { FinanceRecord } from '../types/finance';
 import { canDelete, canEdit, restrictedGroup } from '../lib/permissions';
@@ -183,21 +183,21 @@ export default function ContributionsPage() {
         Reference: r.reference_number ?? '',
         Notes: r.notes ?? '',
         RecordedBy: r.profiles?.full_name ?? '',
-      })), ...visibleFinance.map((record) => ({
-        Date: record.event_date, Contributor: record.title, Category: financeRecordTypeLabel(record.record_type),
-        Amount: (financeGivingTotal(record) / 100).toFixed(2), Method: '', Reference: '', Notes: record.payload.notes, RecordedBy: '',
-      }))],
+      })), ...visibleFinance.flatMap((record) => financePartsInRange(record).filter((part) => part.cents !== 0).map((part) => ({
+        Date: part.date, Contributor: record.title, Category: financeRecordTypeLabel(record.record_type),
+        Amount: (part.cents / 100).toFixed(2), Method: '', Reference: '', Notes: record.payload.notes, RecordedBy: '',
+      })))],
       { filename: 'contributions' },
     );
   };
 
   const today = new Date().toISOString().slice(0, 10);
-  const financeAmounts = financeRecords.map((record) => ({ record, cents: financeGivingTotal(record) }));
+  const financeAmounts = financeRecords.map((record) => ({ record, cents: financeGivingTotal(record), dates: financeGivingByDate(record) }));
   const addSummary = (amount: number, values: number[]) => formatCents(sumCents([Math.round(amount * 100), ...values]));
   const cards = [
     ['Total recorded income', addSummary(summary.totalRevenue, financeAmounts.map((item) => item.cents))],
-    ['This Month', addSummary(summary.monthRevenue, financeAmounts.filter((item) => item.record.event_date.startsWith(today.slice(0, 7))).map((item) => item.cents))],
-    ['This Year', addSummary(summary.yearRevenue, financeAmounts.filter((item) => item.record.event_date.startsWith(today.slice(0, 4))).map((item) => item.cents))],
+    ['This Month', addSummary(summary.monthRevenue, financeAmounts.flatMap((item) => item.dates.filter((part) => part.date.startsWith(today.slice(0, 7))).map((part) => part.cents)))],
+    ['This Year', addSummary(summary.yearRevenue, financeAmounts.flatMap((item) => item.dates.filter((part) => part.date.startsWith(today.slice(0, 4))).map((part) => part.cents)))],
     ['Records', String(summary.totalTransactions + financeRecords.length)],
   ];
   const categoryForFinance = (record: FinanceRecord): ContributionCategory | 'DAY_BORN' | 'SUNDAY_CASH' => {
@@ -209,10 +209,22 @@ export default function ContributionsPage() {
       case 'tithe': return 'Tithe';
     }
   };
+  const financePartsInRange = (record: FinanceRecord) => {
+    let parts = category === 'DAY_BORN' ? financeDayBornByDate(record) : financeGivingByDate(record);
+    if (record.record_type === 'sunday_cash' && record.payload.sheet && category !== 'ALL' && category !== 'SUNDAY_CASH' && category !== 'DAY_BORN') {
+      parts = [{ date: record.event_date, cents: sumCents(record.payload.sheet.receipts
+        .filter((receipt) => sundayReceiptCategory(receipt.label) === category)
+        .flatMap((receipt) => [receipt.firstCents, receipt.secondCents])) }];
+    }
+    return parts.filter((part) => (!startDate || part.date >= startDate) && (!endDate || part.date <= endDate));
+  };
+  const filteredFinanceAmount = (record: FinanceRecord) => sumCents(financePartsInRange(record).map((part) => part.cents));
   const visibleFinance = financeRecords.filter((record) => {
-    if (historyMember || (category !== 'ALL' && categoryForFinance(record) !== category)) return false;
-    if (startDate && record.event_date < startDate) return false;
-    if (endDate && record.event_date > endDate) return false;
+    if (historyMember || (category !== 'ALL' && categoryForFinance(record) !== category
+      && !(category === 'DAY_BORN' && record.record_type === 'harvest' && record.payload.sheet)
+      && !(record.record_type === 'sunday_cash' && record.payload.sheet && category !== 'DAY_BORN' && category !== 'SUNDAY_CASH'
+        && record.payload.sheet.receipts.some((receipt) => sundayReceiptCategory(receipt.label) === category && (receipt.firstCents || receipt.secondCents))))) return false;
+    if ((startDate || endDate) && financePartsInRange(record).length === 0) return false;
     return !search.trim() || JSON.stringify(record.payload).toLowerCase().includes(search.trim().toLowerCase())
       || record.title.toLowerCase().includes(search.trim().toLowerCase());
   });
@@ -265,14 +277,20 @@ export default function ContributionsPage() {
         ))}
       </div>
       {loadError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-danger">Could not load complete contribution totals: {loadError}</p>}
-      <p className="text-xs text-slate-500">Totals include recorded Sunday cash income and individual finance entries. The same money may be counted twice if included in both. Only welfare payments are included; loan transactions are not.</p>
-      <p className="text-xs text-slate-500">Historical overlapping contributions remain included until the confirmed cleanup migration is applied.</p>
+      <p className="text-xs text-slate-500">Totals include Sunday receipts and separately entered contributions, which can count the same money twice. Welfare credits count as giving; debits do not.</p>
+      <p className="text-xs text-slate-500">Date filters use the dates of welfare transactions and harvest contributions. Undated harvest appeals, revival and thanksgiving use the record date.</p>
 
       <div className="flex flex-wrap gap-2">
         {CONTRIBUTION_CATEGORIES.map((c) => (
-          <Badge key={c} variant="primary">{contributionCategoryLabel(c)}: {addSummary(summary.categoryTotals[c], financeAmounts.filter((item) => categoryForFinance(item.record) === c).map((item) => item.cents))}</Badge>
+          <Badge key={c} variant="primary">{contributionCategoryLabel(c)}: {addSummary(summary.categoryTotals[c], financeAmounts.flatMap((item) => {
+            if (item.record.record_type === 'sunday_cash' && item.record.payload.sheet) {
+              return item.record.payload.sheet.receipts.filter((receipt) => sundayReceiptCategory(receipt.label) === c)
+                .flatMap((receipt) => [receipt.firstCents, receipt.secondCents]);
+            }
+            return categoryForFinance(item.record) === c ? [item.cents] : [];
+          }))}</Badge>
         ))}
-        <Badge variant="primary">Day-born: {formatCents(sumCents(financeAmounts.filter((item) => item.record.record_type === 'day_born').map((item) => item.cents)))}</Badge>
+        <Badge variant="primary">Day-born: {formatCents(sumCents(financeRecords.map(financeDayBornTotal)))}</Badge>
         <Badge variant="primary">Sunday cash income: {formatCents(sumCents(financeAmounts.filter((item) => item.record.record_type === 'sunday_cash').map((item) => item.cents)))}</Badge>
       </div>
 
@@ -289,7 +307,7 @@ export default function ContributionsPage() {
       </div>
       {!loading && !loadError && <p className="text-sm font-semibold">Filtered total: {formatCents(sumCents([
         ...rows.map((row) => Math.round(row.amount * 100)),
-        ...visibleFinance.map(financeGivingTotal),
+        ...visibleFinance.map(filteredFinanceAmount),
       ]))}</p>}
       </>}
 
@@ -354,7 +372,7 @@ export default function ContributionsPage() {
             <table className="min-w-full text-sm"><thead className="bg-accent text-left"><tr><th className="p-3">Date</th><th className="p-3">Type</th><th className="p-3">Title</th><th className="p-3 text-right">Contribution amount</th><th className="p-3">Details</th></tr></thead>
               <tbody>{visibleFinance.map((record) => <tr key={record.id} className="border-t border-stone-100">
                 <td className="p-3">{displayDate(record.event_date)}</td><td className="p-3">{financeRecordTypeLabel(record.record_type)}</td><td className="p-3">{record.title}</td>
-                <td className="p-3 text-right">{formatCents(financeGivingTotal(record))}</td><td className="p-3"><Button size="sm" variant="outline" onClick={() => setFinancePreview(record)}>View</Button></td>
+                <td className="p-3 text-right">{formatCents(filteredFinanceAmount(record))}</td><td className="p-3"><Button size="sm" variant="outline" onClick={() => setFinancePreview(record)}>View</Button></td>
               </tr>)}</tbody></table>}
         </div>
       </section>}

@@ -9,6 +9,8 @@ export const FINANCE_RECORD_TYPES = [
 ] as const;
 
 export type FinanceRecordType = (typeof FINANCE_RECORD_TYPES)[number];
+export const SHEET_FINANCE_RECORD_TYPES = ['sunday_cash', 'welfare', 'harvest'] as const;
+export type SheetFinanceRecordType = (typeof SHEET_FINANCE_RECORD_TYPES)[number];
 export type WelfareTransactionType = 'dues' | 'loan_issued' | 'loan_repayment' | 'other_credit' | 'other_debit';
 
 export const DAY_BORN_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
@@ -36,6 +38,7 @@ export interface SundayCashPayload {
   share48Label: string;
   share52Label: string;
   notes: string;
+  sheet?: SundaySheet;
 }
 
 export interface WelfareTransaction {
@@ -50,6 +53,7 @@ export interface WelfarePayload {
   openingLoanBalanceCents: number;
   transactions: WelfareTransaction[];
   notes: string;
+  sheet?: WelfareSheet;
 }
 
 export interface ContributionLine {
@@ -64,7 +68,41 @@ export interface ContributionLine {
 export interface HarvestPayload {
   entries: ContributionLine[];
   notes: string;
+  sheet?: HarvestSheet;
 }
+
+export interface SundaySheet {
+  kind: 'sunday_cash';
+  receipts: { label: string; firstCents: number; secondCents: number }[];
+  payments: { label: string; amountCents: number }[];
+  denominations: DenominationCount[];
+  chequeCents: number;
+  mobileMoneyCents: number;
+  bankCents: number;
+  otherCurrencyCents: number;
+  otherCurrencyDescription: string;
+  harvestReturns: { title: string; receipts: { label: string; amountCents: number }[]; expensesCents?: number }[];
+}
+
+export interface WelfareSheet {
+  kind: 'welfare';
+  openingBalanceCents: number;
+  transactions: { date: string; remarks: string; creditCents: number; debitCents: number }[];
+  denominations: DenominationCount[];
+}
+
+export interface HarvestSheet {
+  kind: 'harvest';
+  dates: string[];
+  days: { day: DayBornDay; amountsCents: number[]; appealCents: number }[];
+  revivalCents: number;
+  thanksgivingCents: number;
+  denominations: DenominationCount[];
+  mobileMoneyCents: number;
+  countDate: string;
+}
+
+export type FinanceSheet = SundaySheet | WelfareSheet | HarvestSheet;
 
 export interface DayBornPayload {
   entries: ContributionLine[];

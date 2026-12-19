@@ -6,7 +6,7 @@ import { routeItems } from '../../routes/routeItems';
 import { useAuth } from '../../features/auth/AuthContext';
 import { getErrorMessage } from '../../lib/errors';
 import { useToast } from '../ui/Toast';
-import { FINANCE_RECORD_TYPES } from '../../types/finance';
+import { SHEET_FINANCE_RECORD_TYPES } from '../../types/finance';
 import { financeRecordTypeLabel } from '../../lib/financeCalculations';
 
 interface SidebarProps {
@@ -88,7 +88,7 @@ export default function Sidebar({ mobileOpen, onNavigate }: SidebarProps) {
             {label === 'Dashboard' && <ArrowUpRight aria-hidden="true" className="opacity-45" size={15} />}
           </NavLink>
           {path === '/finance' && location.pathname === '/finance' && <div className="ml-8 space-y-1">
-            {FINANCE_RECORD_TYPES.map((type) => <NavLink key={type} to={`/finance?type=${type}`} onClick={onNavigate}
+            {SHEET_FINANCE_RECORD_TYPES.map((type) => <NavLink key={type} to={`/finance?type=${type}`} onClick={onNavigate}
               className={clsx('block rounded-lg px-3 py-2 text-xs font-medium', new URLSearchParams(location.search).get('type') === type ? 'bg-white/20 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white')}>
               {financeRecordTypeLabel(type)}
             </NavLink>)}

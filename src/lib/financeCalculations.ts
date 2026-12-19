@@ -1,4 +1,5 @@
 import { DAY_BORN_DAYS } from '../types/finance';
+import type { ContributionCategory } from '../types/contributions';
 import type {
   ContributionLine,
   DenominationCount,
@@ -166,6 +167,43 @@ export function financeGivingTotal(record: FinanceRecord): number {
   }
 }
 
+export function sundayReceiptCategory(label: string): ContributionCategory {
+  const name = label.trim().toLowerCase();
+  return name === 'tithe' ? 'Tithe' : name === 'welfare' ? 'Welfare Dues' : name === 'offertory' ? 'Sunday Offering' : 'Other';
+}
+
+export function financeGivingByDate(record: FinanceRecord): { date: string; cents: number }[] {
+  if (record.record_type === 'welfare' && record.payload.sheet) {
+    return record.payload.sheet.transactions.map((row) => ({ date: row.date, cents: row.creditCents }));
+  }
+  if (record.record_type === 'harvest' && record.payload.sheet) {
+    const sheet = record.payload.sheet;
+    return [
+      ...sheet.dates.map((date, index) => ({ date, cents: sumCents(sheet.days.map((row) => row.amountsCents[index])) })),
+      { date: record.event_date, cents: sumCents([...sheet.days.map((row) => row.appealCents), sheet.revivalCents, sheet.thanksgivingCents]) },
+    ];
+  }
+  return [{ date: record.event_date, cents: financeGivingTotal(record) }];
+}
+
+export function financeDayBornTotal(record: FinanceRecord): number {
+  if (record.record_type === 'harvest' && record.payload.sheet) {
+    return sumCents(record.payload.sheet.days.flatMap((row) => [...row.amountsCents, row.appealCents]));
+  }
+  return record.record_type === 'day_born' ? contributionLinesTotal(record.payload.entries) : 0;
+}
+
+export function financeDayBornByDate(record: FinanceRecord): { date: string; cents: number }[] {
+  if (record.record_type === 'harvest' && record.payload.sheet) {
+    const sheet = record.payload.sheet;
+    return [
+      ...sheet.dates.map((date, index) => ({ date, cents: sumCents(sheet.days.map((row) => row.amountsCents[index])) })),
+      { date: record.event_date, cents: sumCents(sheet.days.map((row) => row.appealCents)) },
+    ];
+  }
+  return record.record_type === 'day_born' ? [{ date: record.event_date, cents: financeDayBornTotal(record) }] : [];
+}
+
 export function financeRecordTotal(record: FinanceRecord): number {
   switch (record.record_type) {
     case 'sunday_cash':
@@ -182,7 +220,7 @@ export function financeRecordTotal(record: FinanceRecord): number {
 
 export function financeRecordTypeLabel(type: FinanceRecordType): string {
   switch (type) {
-    case 'sunday_cash': return 'Sunday cash analysis';
+    case 'sunday_cash': return 'Sunday financial record';
     case 'welfare': return 'Welfare';
     case 'harvest': return 'Harvest contributions';
     case 'day_born': return 'Day-born contributions';

@@ -19,13 +19,14 @@ function loadModule(path, dependencies = {}) {
   return exports;
 }
 
-test('new contributions exclude categories entered in Finance Records', () => {
+test('new contributions allow tithe but exclude other finance categories', () => {
   const types = loadModule('../src/types/contributions.ts');
-  for (const category of ['Tithe', 'Welfare Dues', 'Sunday Offering', 'Harvest Seed']) {
+  for (const category of ['Welfare Dues', 'Sunday Offering', 'Harvest Seed']) {
     assert.ok(types.CONTRIBUTION_CATEGORIES.includes(category));
     assert.ok(!types.AVAILABLE_CONTRIBUTION_CATEGORIES.includes(category));
   }
   assert.ok(types.AVAILABLE_CONTRIBUTION_CATEGORIES.includes('Building Fund'));
+  assert.ok(types.AVAILABLE_CONTRIBUTION_CATEGORIES.includes('Tithe'));
 });
 
 test('annual contribution analysis includes finance receipts and excludes welfare loan activity', () => {
@@ -45,6 +46,35 @@ test('annual contribution analysis includes finance receipts and excludes welfar
   assert.equal(report.dayBorn, 1.25);
   assert.equal(report.methods.Cash, 103);
   assert.equal(report.methods['Mobile Money'], 1.25);
+});
+
+test('sheet contributions use transaction dates and do not invent payment methods', () => {
+  const types = loadModule('../src/types/contributions.ts');
+  const calculations = loadModule('../src/lib/financeCalculations.ts', { '../types/finance': loadModule('../src/types/finance.ts') });
+  const analytics = loadModule('../src/lib/contributionAnalytics.ts', { '../types/contributions': types, './financeCalculations': calculations });
+  const finance = [
+    { record_type: 'welfare', event_date: '2026-03-01', payload: {
+      sheet: { transactions: [{ date: '2026-01-02', creditCents: 500, debitCents: 0 }, { date: '2026-02-02', creditCents: 200, debitCents: 300 }] },
+      transactions: [{ type: 'dues', amountCents: 500 }, { type: 'dues', amountCents: 200 }],
+    } },
+    { record_type: 'harvest', event_date: '2026-03-01', payload: {
+      sheet: { dates: ['2026-01-01', '2026-02-01'], days: [
+        { day: 'Sunday', amountsCents: [100, 200], appealCents: 50 },
+        { day: 'Monday', amountsCents: [0, 0], appealCents: 0 },
+      ], revivalCents: 25, thanksgivingCents: 25 },
+      entries: [{ amountCents: 400 }],
+    } },
+  ];
+  const report = analytics.analyzeContributions([], 2026, finance);
+  assert.equal(report.months[0].total, 6);
+  assert.equal(report.months[1].total, 4);
+  assert.equal(report.months[2].total, 1);
+  assert.equal(report.dayBorn, 3.5);
+  assert.equal(report.methods.Cash, 0);
+  assert.equal(report.count, 7);
+  assert.deepEqual(Array.from(calculations.financeGivingByDate(finance[0]), (row) => row.cents), [500, 200]);
+  assert.deepEqual(Array.from(calculations.financeGivingByDate(finance[1]), (row) => row.cents), [100, 200, 100]);
+  assert.deepEqual(Array.from(calculations.financeDayBornByDate(finance[1]), (row) => row.cents), [100, 200, 50]);
 });
 
 test('contributor search includes matches beyond the first page and honors filters', async () => {

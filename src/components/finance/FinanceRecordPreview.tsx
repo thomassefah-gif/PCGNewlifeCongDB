@@ -1,8 +1,10 @@
 import { FileSpreadsheet, FileText, Printer } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import Button from '../ui/Button';
 import Modal from '../ui/Modal';
 import { calculateSundayCash, calculateWelfare, contributionLinesTotal, financeRecordTypeLabel, formatCents } from '../../lib/financeCalculations';
 import { exportFinanceRecordToExcel, exportFinanceRecordToPDF } from '../../lib/financeExports';
+import { financeSheetReport, getFinanceSheet } from '../../lib/financeSheets';
 import type { FinanceRecord } from '../../types/finance';
 
 interface FinanceRecordPreviewProps {
@@ -28,7 +30,10 @@ function DetailTable({ headers, rows }: { headers: string[]; rows: string[][] })
 export function FinanceRecordContents({ record }: { record: FinanceRecord }) {
   let summary: [string, string][];
   let details: { title: string; headers: string[]; rows: string[][] }[];
-  switch (record.record_type) {
+  const sheet = getFinanceSheet(record);
+  if (sheet) {
+    ({ summary, details } = financeSheetReport(sheet));
+  } else switch (record.record_type) {
     case 'sunday_cash': {
       const totals = calculateSundayCash(record.payload);
       summary = [
@@ -137,15 +142,9 @@ export default function FinanceRecordPreview({ record, onClose }: FinanceRecordP
   if (!record) return null;
 
   return (
+    <>
     <Modal isOpen onClose={onClose} title="Finance entry" maxWidth="xl">
-      <style>{`@media print {
-        body * { visibility: hidden !important; }
-        #finance-record-print, #finance-record-print * { visibility: visible !important; }
-        #finance-record-print { position: fixed; inset: 0; overflow: auto; padding: 18px; background: #fff; }
-        #finance-record-print table { width: 100%; border-collapse: collapse; }
-        #finance-record-print th, #finance-record-print td { border: 1px solid #d6d3d1; padding: 5px; }
-      }`}</style>
-      <div id="finance-record-print">
+      <div>
         <FinanceRecordContents record={record} />
       </div>
       <div className="mt-5 flex flex-wrap justify-end gap-2 print:hidden">
@@ -154,5 +153,19 @@ export default function FinanceRecordPreview({ record, onClose }: FinanceRecordP
         <Button type="button" icon={<Printer size={16} />} onClick={() => window.print()}>Print</Button>
       </div>
     </Modal>
+    {createPortal(<div className="finance-single-print">
+      <style>{`.finance-single-print { display: none; }
+        @media print {
+          body { overflow: visible !important; }
+          body > :not(.finance-single-print) { display: none !important; }
+          .finance-single-print { display: block; }
+          .finance-single-print .overflow-x-auto { overflow: visible !important; }
+          .finance-single-print table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+          .finance-single-print th, .finance-single-print td { border: 1px solid #d6d3d1; padding: 5px; overflow-wrap: anywhere; }
+          .finance-single-print tr { break-inside: avoid; }
+        }`}</style>
+      <FinanceRecordContents record={record} />
+    </div>, document.body)}
+    </>
   );
 }

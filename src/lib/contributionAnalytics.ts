@@ -1,6 +1,6 @@
 import { CONTRIBUTION_CATEGORIES, PAYMENT_METHODS, type Contribution, type ContributionCategory, type PaymentMethod } from '../types/contributions';
 import type { FinanceRecord } from '../types/finance';
-import { sumCents } from './financeCalculations';
+import { sumCents, sundayReceiptCategory } from './financeCalculations';
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -14,7 +14,7 @@ export function analyzeContributions(rows: Contribution[], year: number, finance
   const methods = Object.fromEntries(PAYMENT_METHODS.map((method) => [method, 0])) as Record<PaymentMethod, number>;
   let count = 0;
   let dayBornCents = 0;
-  const add = (paymentDate: string, category: ContributionCategory | 'DAY_BORN', cents: number, method: PaymentMethod | null) => {
+  const add = (paymentDate: string, category: ContributionCategory | 'DAY_BORN', cents: number, method: PaymentMethod | null, dayBorn = false) => {
     const date = /^(\d{4})-(\d{2})-\d{2}$/.exec(paymentDate);
     if (!date) throw new Error('A contribution has an invalid payment date.');
     if (Number(date[1]) !== year) return;
@@ -23,14 +23,15 @@ export function analyzeContributions(rows: Contribution[], year: number, finance
     if ((category !== 'DAY_BORN' && !CONTRIBUTION_CATEGORIES.includes(category)) || (method !== null && !PAYMENT_METHODS.includes(method))) {
       throw new Error('A contribution has an unrecognized category or payment method.');
     }
+    if (cents === 0) return;
     month.total = sumCents([month.total, cents]);
     month.count += 1;
     if (category === 'Sunday Offering') month.offering = sumCents([month.offering, cents]);
     else if (category === 'Welfare Dues') month.welfare = sumCents([month.welfare, cents]);
     else if (category === 'Tithe') month.tithe = sumCents([month.tithe, cents]);
     else month.other = sumCents([month.other, cents]);
-    if (category === 'DAY_BORN') dayBornCents = sumCents([dayBornCents, cents]);
-    else categories[category] = sumCents([categories[category], cents]);
+    if (category === 'DAY_BORN' || dayBorn) dayBornCents = sumCents([dayBornCents, cents]);
+    if (category !== 'DAY_BORN') categories[category] = sumCents([categories[category], cents]);
     if (method) methods[method] = sumCents([methods[method], cents]);
     count += 1;
   };
@@ -38,16 +39,38 @@ export function analyzeContributions(rows: Contribution[], year: number, finance
   for (const record of financeRecords) {
     switch (record.record_type) {
       case 'sunday_cash':
-        for (const line of record.payload.income) add(record.event_date, 'Sunday Offering', line.amountCents, line.paymentMethod);
+        if (record.payload.sheet) {
+          for (const line of record.payload.sheet.receipts) {
+            add(record.event_date, sundayReceiptCategory(line.label), sumCents([line.firstCents, line.secondCents]), null);
+          }
+        } else {
+          for (const line of record.payload.income) add(record.event_date, 'Sunday Offering', line.amountCents, line.paymentMethod);
+        }
         break;
       case 'welfare':
-        for (const transaction of record.payload.transactions) {
-          if (transaction.type === 'dues') add(record.event_date, 'Welfare Dues', transaction.amountCents, null);
+        if (record.payload.sheet) {
+          for (const transaction of record.payload.sheet.transactions) add(transaction.date, 'Welfare Dues', transaction.creditCents, null);
+        } else {
+          for (const transaction of record.payload.transactions) {
+            if (transaction.type === 'dues') add(record.event_date, 'Welfare Dues', transaction.amountCents, null);
+          }
         }
         break;
       case 'harvest':
+        if (record.payload.sheet) {
+          const sheet = record.payload.sheet;
+          for (const day of sheet.days) {
+            day.amountsCents.forEach((value, index) => add(sheet.dates[index], 'Harvest Seed', value, null, true));
+            add(record.event_date, 'Harvest Seed', day.appealCents, null, true);
+          }
+          add(record.event_date, 'Harvest Seed', sheet.revivalCents, null);
+          add(record.event_date, 'Harvest Seed', sheet.thanksgivingCents, null);
+        } else {
+          for (const line of record.payload.entries) add(record.event_date, 'Harvest Seed', line.amountCents, line.paymentMethod);
+        }
+        break;
       case 'day_born':
-        for (const line of record.payload.entries) add(record.event_date, record.record_type === 'harvest' ? 'Harvest Seed' : 'DAY_BORN', line.amountCents, line.paymentMethod);
+        for (const line of record.payload.entries) add(record.event_date, 'DAY_BORN', line.amountCents, line.paymentMethod);
         break;
       case 'tithe':
         for (const line of record.payload.receipts) add(record.event_date, 'Tithe', line.amountCents, line.paymentMethod);

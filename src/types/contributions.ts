@@ -17,7 +17,7 @@ export const COLLECTIVE_CONTRIBUTION_CATEGORIES: ContributionCategory[] = ['Sund
 export const COLLECTIVE_CONTRIBUTOR = 'Collective collection';
 
 export const AVAILABLE_CONTRIBUTION_CATEGORIES: ContributionCategory[] = CONTRIBUTION_CATEGORIES.filter(
-  (category) => !['Tithe', 'Welfare Dues', 'Sunday Offering', 'Harvest Seed'].includes(category),
+  (category) => !['Welfare Dues', 'Sunday Offering', 'Harvest Seed'].includes(category),
 );
 
 export const PAYMENT_METHODS = ['Cash', 'Mobile Money', 'Bank Transfer', 'Cheque'] as const;

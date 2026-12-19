@@ -19,8 +19,8 @@ export default function FinancePeriodReport({ records, start, end, onClose }: Fi
         .finance-period-report { position: static !important; overflow: visible !important; padding: 0 !important; }
         .finance-period-report .report-controls { display: none !important; }
         .finance-period-report .overflow-x-auto { overflow: visible !important; }
-        .finance-period-report table { width: 100%; border-collapse: collapse; }
-        .finance-period-report th, .finance-period-report td { border: 1px solid #d6d3d1; padding: 5px; }
+        .finance-period-report table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+        .finance-period-report th, .finance-period-report td { border: 1px solid #d6d3d1; padding: 5px; overflow-wrap: anywhere; }
         .finance-period-report tr { break-inside: avoid; }
         .finance-period-report .report-entry + .report-entry { break-before: page; }
       }`}</style>

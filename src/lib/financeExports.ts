@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { calculateDenominationTotal, calculateSundayCash, calculateWelfare, contributionLinesTotal, financeRecordTypeLabel, formatCents } from './financeCalculations';
 import type { FinanceRecord } from '../types/finance';
+import { financeSheetReport, getFinanceSheet } from './financeSheets';
 
 export function safeFilename(value: string): string {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'finance_entry';
@@ -18,6 +19,8 @@ function pdfText(value: string): string {
 }
 
 function getSummaryRows(record: FinanceRecord): [string, string][] {
+  const sheet = getFinanceSheet(record);
+  if (sheet) return financeSheetReport(sheet).summary;
   switch (record.record_type) {
     case 'sunday_cash': {
       const totals = calculateSundayCash(record.payload);
@@ -60,7 +63,13 @@ function getSummaryRows(record: FinanceRecord): [string, string][] {
   }
 }
 
-function getDetailSheets(record: FinanceRecord): { name: string; rows: unknown[][] }[] {
+function getDetailSheets(record: FinanceRecord): { name: string; title?: string; rows: unknown[][] }[] {
+  const sheet = getFinanceSheet(record);
+  if (sheet) return financeSheetReport(sheet).details.map((detail, index) => ({
+    name: `Details ${index + 1}`,
+    title: detail.title,
+    rows: [detail.headers, ...detail.rows],
+  }));
   switch (record.record_type) {
     case 'sunday_cash':
       return [
@@ -143,14 +152,23 @@ export function exportFinanceRecordToPDF(record: FinanceRecord): void {
   let finalY = (document as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 56;
   for (const sheet of getDetailSheets(record)) {
     const body = sheet.rows.slice(1).map((row) => row.map((cell) => pdfText(String(cell ?? ''))));
+    if (sheet.title) {
+      if (finalY + 15 > document.internal.pageSize.getHeight()) {
+        document.addPage();
+        finalY = 10;
+      }
+      document.setFontSize(10);
+      document.text(pdfText(sheet.title), 15, finalY + 6);
+    }
     autoTable(document, {
-      startY: finalY + 8,
+      startY: finalY + (sheet.title ? 9 : 8),
       head: [sheet.rows[0].map((cell) => pdfText(String(cell ?? '')))],
       body,
       styles: { font: 'helvetica', fontSize: 8, cellPadding: 2 },
       headStyles: { fillColor: [29, 78, 216], textColor: 255 },
       alternateRowStyles: { fillColor: [245, 247, 252] },
       margin: { left: 15, right: 15 },
+      horizontalPageBreak: true,
     });
     finalY = (document as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? finalY;
   }
@@ -170,6 +188,10 @@ export function exportFinanceRecordToPDF(record: FinanceRecord): void {
 }
 
 export function exportFinanceRecordToExcel(record: FinanceRecord): void {
+  const excelValue = (cell: unknown): unknown => {
+    if (typeof cell !== 'string' || !/^GH₵ -?[\d,]+\.\d{2}$/.test(cell)) return cell;
+    return Number(cell.slice(4).replace(/,/g, ''));
+  };
   const summaryRows: unknown[][] = [
     ['PCG Newlife Congregation — Finance record'],
     ['Record type', financeRecordTypeLabel(record.record_type)],
@@ -181,7 +203,9 @@ export function exportFinanceRecordToExcel(record: FinanceRecord): void {
   ];
   if (record.payload.notes) summaryRows.push(['Notes', record.payload.notes]);
 
-  const sheets = [{ name: 'Summary', rows: summaryRows }, ...getDetailSheets(record)];
+  const sheets = [{ name: 'Summary', rows: summaryRows }, ...getDetailSheets(record).map((sheet) => ({
+    name: sheet.name, rows: sheet.title ? [[sheet.title], ...sheet.rows] : sheet.rows,
+  }))].map((sheet) => ({ ...sheet, rows: sheet.rows.map((row) => row.map(excelValue)) }));
   downloadExcelWorkbook(`${safeFilename(record.title)}_${record.event_date}.xls`, sheets);
 }
 

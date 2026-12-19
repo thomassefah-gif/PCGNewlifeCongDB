@@ -4,17 +4,18 @@ import { useSearchParams } from 'react-router-dom';
 import Button from '../components/ui/Button';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
-import FinanceEntryForm from '../components/finance/FinanceEntryForm';
+import SheetFinanceForm from '../components/finance/SheetFinanceForm';
 import FinancePeriodReport from '../components/finance/FinancePeriodReport';
 import FinanceRecordPreview from '../components/finance/FinanceRecordPreview';
 import { useAuth } from '../features/auth/AuthContext';
 import { useToast } from '../components/ui/Toast';
 import { canDelete, canEdit } from '../lib/permissions';
-import { dayBornTotals, financeReportDateRange, financeRecordsInDateRange, formatCents, financeRecordTotal, financeRecordTypeLabel, type FinanceReportPeriod } from '../lib/financeCalculations';
+import { financeReportDateRange, financeRecordsInDateRange, formatCents, financeRecordTotal, financeRecordTypeLabel, type FinanceReportPeriod } from '../lib/financeCalculations';
 import { exportFinanceRecordToExcel, exportFinanceRecordToPDF } from '../lib/financeExports';
+import { getFinanceSheet, harvestDayTotals } from '../lib/financeSheets';
 import { createFinanceRecord, deleteFinanceRecord, fetchFinanceRecords, updateFinanceRecord } from '../lib/queries/finance';
 import { downloadFinanceBackup, fetchFinanceBackup } from '../lib/queries/financeBackup';
-import { DAY_BORN_DAYS, FINANCE_RECORD_TYPES, type FinanceRecord, type FinanceRecordType, type NewFinanceRecord } from '../types/finance';
+import { DAY_BORN_DAYS, SHEET_FINANCE_RECORD_TYPES, type FinanceRecord, type SheetFinanceRecordType, type NewFinanceRecord } from '../types/finance';
 
 const fieldClass = 'rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20';
 
@@ -28,12 +29,10 @@ function recordSummaryLabel(record: FinanceRecord): string {
   }
 }
 
-function titleForType(type: FinanceRecordType): string {
-  return type === 'sunday_cash' ? 'Sunday cash summary'
+function titleForType(type: SheetFinanceRecordType): string {
+  return type === 'sunday_cash' ? 'Sunday financial record'
     : type === 'welfare' ? 'Welfare entry'
-      : type === 'harvest' ? 'Harvest contribution entry'
-        : type === 'day_born' ? 'Day-born contribution entry'
-          : 'Tithe receipt entry';
+      : 'Harvest contribution entry';
 }
 
 export default function FinancePage() {
@@ -41,13 +40,13 @@ export default function FinancePage() {
   const { showToast } = useToast();
   const [records, setRecords] = useState<FinanceRecord[]>([]);
   const [searchParams] = useSearchParams();
-  const [filter, setFilter] = useState<FinanceRecordType | 'all'>('all');
+  const [filter, setFilter] = useState<SheetFinanceRecordType | 'all'>('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
-  const [entryType, setEntryType] = useState<FinanceRecordType>('sunday_cash');
+  const [entryType, setEntryType] = useState<SheetFinanceRecordType>('sunday_cash');
   const [editing, setEditing] = useState<FinanceRecord | null>(null);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<FinanceRecord | null>(null);
@@ -65,7 +64,7 @@ export default function FinancePage() {
   const mayDelete = canDelete(role);
 
   useEffect(() => {
-    const type = FINANCE_RECORD_TYPES.find((item) => item === searchParams.get('type'));
+    const type = SHEET_FINANCE_RECORD_TYPES.find((item) => item === searchParams.get('type'));
     setFilter(type ?? 'all');
     setEntryType(type ?? 'sunday_cash');
     setFormOpen(false);
@@ -95,13 +94,14 @@ export default function FinancePage() {
     return () => { loadId.current += 1; };
   }, [loadRecords, refreshVersion]);
 
-  const beginCreate = (type: FinanceRecordType = 'sunday_cash') => {
+  const beginCreate = (type: SheetFinanceRecordType = 'sunday_cash') => {
     setEntryType(type);
     setEditing(null);
     setFormOpen(true);
   };
 
   const beginEdit = (record: FinanceRecord) => {
+    if (record.record_type === 'day_born' || record.record_type === 'tithe' || !getFinanceSheet(record)) return;
     setEntryType(record.record_type);
     setEditing(record);
     setFormOpen(true);
@@ -153,7 +153,7 @@ export default function FinancePage() {
     setReportLoading(true);
     try {
       const allRecords = await fetchFinanceRecords();
-      const matchingRecords = financeRecordsInDateRange(allRecords, range);
+      const matchingRecords = financeRecordsInDateRange(allRecords.filter((record) => getFinanceSheet(record)), range);
       if (matchingRecords.length === 0) {
         setReportError('No finance entries were found for this period.');
         return;
@@ -181,20 +181,23 @@ export default function FinancePage() {
     }
   };
 
-  const allCounts = FINANCE_RECORD_TYPES.map((type) => ({
-    type,
-    count: records.filter((record) => record.record_type === type).length,
-  }));
-  let dayTotals: ReturnType<typeof dayBornTotals> | null = null;
-  try {
-    dayTotals = dayBornTotals(records);
-  } catch (error) {
+  const sheetRecords = records.filter((record) => getFinanceSheet(record));
+  const legacyCount = records.length - sheetRecords.length;
+  let dayTotals: ReturnType<typeof harvestDayTotals> | null = null;
+  let dayTotalError = '';
+  try { dayTotals = harvestDayTotals(sheetRecords); }
+  catch (error) {
     if (!(error instanceof RangeError)) throw error;
+    dayTotalError = error.message;
   }
+  const allCounts = SHEET_FINANCE_RECORD_TYPES.map((type) => ({
+    type,
+    count: sheetRecords.filter((record) => record.record_type === type).length,
+  }));
   const month = new Date().toISOString().slice(0, 7);
-  const thisMonthCount = records.filter((record) => record.event_date.startsWith(month)).length;
+  const thisMonthCount = sheetRecords.filter((record) => record.event_date.startsWith(month)).length;
   const normalizedSearch = search.trim().toLowerCase();
-  const visibleRecords = records.filter((record) => {
+  const visibleRecords = sheetRecords.filter((record) => {
     if (filter !== 'all' && record.record_type !== filter) return false;
     if (!normalizedSearch) return true;
     const terms = [record.title, financeRecordTypeLabel(record.record_type)];
@@ -221,7 +224,7 @@ export default function FinancePage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Finance records</h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500">Record Sunday cash, welfare, harvest, day-born and tithe entries. Totals are calculated from each entry; example spreadsheet figures are not preloaded.</p>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">Record Sunday financial records, welfare and harvest contributions. Example spreadsheet figures are not preloaded.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {role === 'admin' && <Button variant="outline" icon={<Download size={16} />} loading={backupLoading} onClick={() => void downloadBackup()}>Download finance backup</Button>}
@@ -229,11 +232,14 @@ export default function FinancePage() {
         </div>
       </header>
       {role === 'admin' && <p className="text-xs text-slate-500">The backup contains finance entries and contributions only. Store it securely and make separate full-database backups; restoration requires a database administrator.</p>}
+      {legacyCount > 0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+        {legacyCount} old finance {legacyCount === 1 ? 'entry is' : 'entries are'} hidden here but still stored and included in Contributions until the administrator runs the separately supplied cleanup SQL.
+      </p>}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Saved entries</p>
-          <p className="mt-1 text-2xl font-bold text-primaryDark">{records.length}</p>
+          <p className="mt-1 text-2xl font-bold text-primaryDark">{sheetRecords.length}</p>
         </div>
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Entries this month</p>
@@ -245,12 +251,12 @@ export default function FinancePage() {
         </div>)}
       </div>
 
-      {filter === 'day_born' && <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+      {filter === 'harvest' && <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
         <h2 className="font-semibold">Day-born totals</h2>
-        <p className="text-xs text-slate-500">All saved day-born entries. Older unassigned entries are not included until a day is selected.</p>
+        <p className="text-xs text-slate-500">All saved harvest contributions and appeals, grouped by day born.</p>
         {dayTotals ? <dl className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {DAY_BORN_DAYS.map((day) => <div key={day} className="rounded-xl bg-accent p-3"><dt className="text-sm">{day}</dt><dd className="font-semibold">{formatCents(dayTotals[day])}</dd></div>)}
-        </dl> : <p role="alert" className="text-sm text-danger">Day-born totals exceed the safe calculation limit.</p>}
+        </dl> : <p role="alert" className="text-sm text-danger">Unable to calculate day-born totals: {dayTotalError}</p>}
       </section>}
 
       {formOpen && <section className="space-y-4 rounded-2xl border border-primary/20 bg-white p-5 shadow-sm">
@@ -258,16 +264,15 @@ export default function FinancePage() {
           <div><h2 className="text-lg font-semibold text-slate-900">{editing ? 'Edit finance entry' : titleForType(entryType)}</h2>
             <p className="text-sm text-slate-500">Money is calculated in cents and rounded to two decimal places.</p></div>
           {!editing && <label className="text-sm font-medium text-slate-700">Entry type
-            <select className={`mt-1 block ${fieldClass}`} value={entryType} onChange={(event) => setEntryType(event.target.value as FinanceRecordType)}>
-              {FINANCE_RECORD_TYPES.map((type) => <option key={type} value={type}>{financeRecordTypeLabel(type)}</option>)}
+            <select className={`mt-1 block ${fieldClass}`} value={entryType} onChange={(event) => setEntryType(event.target.value as SheetFinanceRecordType)}>
+              {SHEET_FINANCE_RECORD_TYPES.map((type) => <option key={type} value={type}>{financeRecordTypeLabel(type)}</option>)}
             </select>
           </label>}
         </div>
-        <FinanceEntryForm
+        <SheetFinanceForm
           key={`${entryType}-${editing?.id ?? 'new'}`}
           type={entryType}
           initialRecord={editing}
-          existingRecords={records}
           saving={saving}
           onCancel={() => { setFormOpen(false); setEditing(null); }}
           onSave={handleSave}
@@ -302,16 +307,16 @@ export default function FinancePage() {
             <label className="sr-only" htmlFor="finance-search">Search finance entries</label>
             <input id="finance-search" className={fieldClass} placeholder="Search title, person or receipt" value={search} onChange={(event) => setSearch(event.target.value)} />
             <label className="sr-only" htmlFor="finance-type-filter">Filter by entry type</label>
-            <select id="finance-type-filter" className={fieldClass} value={filter} onChange={(event) => setFilter(event.target.value as FinanceRecordType | 'all')}>
+            <select id="finance-type-filter" className={fieldClass} value={filter} onChange={(event) => setFilter(event.target.value as SheetFinanceRecordType | 'all')}>
               <option value="all">All entry types</option>
-              {FINANCE_RECORD_TYPES.map((type) => <option key={type} value={type}>{financeRecordTypeLabel(type)}</option>)}
+              {SHEET_FINANCE_RECORD_TYPES.map((type) => <option key={type} value={type}>{financeRecordTypeLabel(type)}</option>)}
             </select>
           </div>
         </div>
         {loadError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-danger">Could not load finance records: {loadError}. Confirm that the finance_entries Supabase migration has been applied.</p>}
         <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white shadow-sm">
           {loading ? <p className="px-6 py-16 text-center text-sm text-slate-500">Loading finance entries...</p>
-            : visibleRecords.length === 0 ? <EmptyState title={records.length === 0 ? 'No finance entries yet' : 'No matching finance entries'} description={records.length === 0 ? 'Create an entry to see its calculated summary, print view and downloads here.' : 'Try a different search or entry type.'} />
+            : visibleRecords.length === 0 ? <EmptyState title={sheetRecords.length === 0 ? 'No finance entries yet' : 'No matching finance entries'} description={sheetRecords.length === 0 ? 'Create an entry to see its calculated summary, print view and downloads here.' : 'Try a different search or entry type.'} />
               : <table className="min-w-full text-sm">
                 <thead className="bg-accent text-left text-xs uppercase tracking-wide text-slate-600"><tr>
                   <th className="px-4 py-3">Date</th><th className="px-4 py-3">Entry type</th><th className="px-4 py-3">Title</th><th className="px-4 py-3 text-right">Calculated total</th><th className="px-4 py-3 text-right">Actions</th>
