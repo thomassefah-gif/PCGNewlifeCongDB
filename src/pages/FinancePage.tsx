@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, FileSpreadsheet, FileText, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import Button from '../components/ui/Button';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
@@ -9,10 +10,10 @@ import FinanceRecordPreview from '../components/finance/FinanceRecordPreview';
 import { useAuth } from '../features/auth/AuthContext';
 import { useToast } from '../components/ui/Toast';
 import { canDelete, canEdit } from '../lib/permissions';
-import { financeReportDateRange, financeRecordsInDateRange, formatCents, financeRecordTotal, financeRecordTypeLabel, type FinanceReportPeriod } from '../lib/financeCalculations';
+import { dayBornTotals, financeReportDateRange, financeRecordsInDateRange, formatCents, financeRecordTotal, financeRecordTypeLabel, type FinanceReportPeriod } from '../lib/financeCalculations';
 import { exportFinanceRecordToExcel, exportFinanceRecordToPDF } from '../lib/financeExports';
 import { createFinanceRecord, deleteFinanceRecord, fetchFinanceRecords, updateFinanceRecord } from '../lib/queries/finance';
-import { FINANCE_RECORD_TYPES, type FinanceRecord, type FinanceRecordType, type NewFinanceRecord } from '../types/finance';
+import { DAY_BORN_DAYS, FINANCE_RECORD_TYPES, type FinanceRecord, type FinanceRecordType, type NewFinanceRecord } from '../types/finance';
 
 const fieldClass = 'rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20';
 
@@ -28,7 +29,7 @@ function recordSummaryLabel(record: FinanceRecord): string {
 
 function titleForType(type: FinanceRecordType): string {
   return type === 'sunday_cash' ? 'Sunday cash summary'
-    : type === 'welfare' ? 'Welfare / loan entry'
+    : type === 'welfare' ? 'Welfare entry'
       : type === 'harvest' ? 'Harvest contribution entry'
         : type === 'day_born' ? 'Day-born contribution entry'
           : 'Tithe receipt entry';
@@ -38,6 +39,7 @@ export default function FinancePage() {
   const { user, role } = useAuth();
   const { showToast } = useToast();
   const [records, setRecords] = useState<FinanceRecord[]>([]);
+  const [searchParams] = useSearchParams();
   const [filter, setFilter] = useState<FinanceRecordType | 'all'>('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -59,6 +61,14 @@ export default function FinancePage() {
 
   const mayEdit = canEdit(role);
   const mayDelete = canDelete(role);
+
+  useEffect(() => {
+    const type = FINANCE_RECORD_TYPES.find((item) => item === searchParams.get('type'));
+    setFilter(type ?? 'all');
+    setEntryType(type ?? 'sunday_cash');
+    setFormOpen(false);
+    setEditing(null);
+  }, [searchParams]);
 
   const loadRecords = useCallback(async () => {
     const requestId = ++loadId.current;
@@ -159,6 +169,12 @@ export default function FinancePage() {
     type,
     count: records.filter((record) => record.record_type === type).length,
   }));
+  let dayTotals: ReturnType<typeof dayBornTotals> | null = null;
+  try {
+    dayTotals = dayBornTotals(records);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
   const month = new Date().toISOString().slice(0, 7);
   const thisMonthCount = records.filter((record) => record.event_date.startsWith(month)).length;
   const normalizedSearch = search.trim().toLowerCase();
@@ -189,9 +205,9 @@ export default function FinancePage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Finance records</h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500">Record Sunday cash, welfare and loans, harvest, day-born and tithe entries. Totals are calculated from each entry; example spreadsheet figures are not preloaded.</p>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">Record Sunday cash, welfare, harvest, day-born and tithe entries. Totals are calculated from each entry; example spreadsheet figures are not preloaded.</p>
         </div>
-        {mayEdit && <Button icon={<Plus size={16} />} onClick={() => beginCreate()}>New finance entry</Button>}
+        {mayEdit && <Button icon={<Plus size={16} />} onClick={() => beginCreate(filter === 'all' ? 'sunday_cash' : filter)}>New finance entry</Button>}
       </header>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -208,6 +224,14 @@ export default function FinancePage() {
           <p className="mt-1 text-xl font-bold text-primaryDark">{count}</p>
         </div>)}
       </div>
+
+      {filter === 'day_born' && <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+        <h2 className="font-semibold">Day-born totals</h2>
+        <p className="text-xs text-slate-500">All saved day-born entries. Older unassigned entries are not included until a day is selected.</p>
+        {dayTotals ? <dl className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {DAY_BORN_DAYS.map((day) => <div key={day} className="rounded-xl bg-accent p-3"><dt className="text-sm">{day}</dt><dd className="font-semibold">{formatCents(dayTotals[day])}</dd></div>)}
+        </dl> : <p role="alert" className="text-sm text-danger">Day-born totals exceed the safe calculation limit.</p>}
+      </section>}
 
       {formOpen && <section className="space-y-4 rounded-2xl border border-primary/20 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">

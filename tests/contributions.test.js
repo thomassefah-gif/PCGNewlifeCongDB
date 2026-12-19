@@ -12,19 +12,39 @@ function loadModule(path, dependencies = {}) {
     exports,
     require(name) {
       if (name in dependencies) return dependencies[name];
+      if (name === '../financeCalculations') return loadModule('../src/lib/financeCalculations.ts', { '../types/finance': loadModule('../src/types/finance.ts') });
       throw new Error(`Unexpected dependency: ${name}`);
     },
   });
   return exports;
 }
 
-test('new contribution categories exclude offerings while retaining legacy categories', () => {
+test('new contributions exclude categories entered in Finance Records', () => {
   const types = loadModule('../src/types/contributions.ts');
-  for (const category of ['Welfare Dues', 'Sunday Offering']) {
+  for (const category of ['Tithe', 'Welfare Dues', 'Sunday Offering', 'Harvest Seed']) {
     assert.ok(types.CONTRIBUTION_CATEGORIES.includes(category));
     assert.ok(!types.AVAILABLE_CONTRIBUTION_CATEGORIES.includes(category));
   }
-  assert.ok(types.AVAILABLE_CONTRIBUTION_CATEGORIES.includes('Tithe'));
+  assert.ok(types.AVAILABLE_CONTRIBUTION_CATEGORIES.includes('Building Fund'));
+});
+
+test('annual contribution analysis includes finance receipts and excludes welfare loan activity', () => {
+  const types = loadModule('../src/types/contributions.ts');
+  const calculations = loadModule('../src/lib/financeCalculations.ts', { '../types/finance': loadModule('../src/types/finance.ts') });
+  const analytics = loadModule('../src/lib/contributionAnalytics.ts', { '../types/contributions': types, './financeCalculations': calculations });
+  const finance = [
+    { record_type: 'sunday_cash', event_date: '2026-01-01', payload: { income: [{ amountCents: 10000, paymentMethod: 'Cash' }] } },
+    { record_type: 'welfare', event_date: '2026-01-01', payload: { transactions: [{ type: 'dues', amountCents: 250 }, { type: 'loan_repayment', amountCents: 900 }] } },
+    { record_type: 'day_born', event_date: '2026-01-02', payload: { entries: [{ amountCents: 125, paymentMethod: 'Mobile Money' }] } },
+    { record_type: 'tithe', event_date: '2026-01-02', payload: { receipts: [{ amountCents: 300, paymentMethod: 'Cash' }] } },
+  ];
+  const report = analytics.analyzeContributions([], 2026, finance);
+  assert.equal(report.months[0].total, 106.75);
+  assert.equal(report.categories['Welfare Dues'], 2.5);
+  assert.equal(report.categories.Tithe, 3);
+  assert.equal(report.dayBorn, 1.25);
+  assert.equal(report.methods.Cash, 103);
+  assert.equal(report.methods['Mobile Money'], 1.25);
 });
 
 test('contributor search includes matches beyond the first page and honors filters', async () => {
@@ -146,7 +166,7 @@ test('collective records stay separate from member and guest contributions', asy
 
 test('collective form submits the selected category without a member', () => {
   const types = loadModule('../src/types/contributions.ts');
-  const calculations = loadModule('../src/lib/financeCalculations.ts');
+  const calculations = loadModule('../src/lib/financeCalculations.ts', { '../types/finance': loadModule('../src/types/finance.ts') });
   for (const category of ['Sunday Offering', 'Welfare Dues']) {
     let stateIndex = 0;
     let saved;
@@ -178,7 +198,8 @@ test('collective form submits the selected category without a member', () => {
 
 test('annual analysis separates months and categories while including all giving', () => {
   const types = loadModule('../src/types/contributions.ts');
-  const analytics = loadModule('../src/lib/contributionAnalytics.ts', { '../types/contributions': types });
+  const calculations = loadModule('../src/lib/financeCalculations.ts', { '../types/finance': loadModule('../src/types/finance.ts') });
+  const analytics = loadModule('../src/lib/contributionAnalytics.ts', { '../types/contributions': types, './financeCalculations': calculations });
   const row = (date, category, amount, payment_method = 'Cash') => ({ payment_date: date, category, amount, payment_method });
   const report = analytics.analyzeContributions([
     row('2026-01-03', 'Sunday Offering', 100),
@@ -206,7 +227,8 @@ test('annual analysis separates months and categories while including all giving
 
 test('group-restricted analytics exclude other members and collective records', () => {
   const types = loadModule('../src/types/contributions.ts');
-  const analytics = loadModule('../src/lib/contributionAnalytics.ts', { '../types/contributions': types });
+  const calculations = loadModule('../src/lib/financeCalculations.ts', { '../types/finance': loadModule('../src/types/finance.ts') });
+  const analytics = loadModule('../src/lib/contributionAnalytics.ts', { '../types/contributions': types, './financeCalculations': calculations });
   const rows = [
     { members: { groups: ['Choir'] } },
     { members: { groups: ['Youth'] } },

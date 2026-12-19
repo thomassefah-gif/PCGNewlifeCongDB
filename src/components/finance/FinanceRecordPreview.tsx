@@ -67,21 +67,24 @@ export function FinanceRecordContents({ record }: { record: FinanceRecord }) {
     }
     case 'welfare': {
       const totals = calculateWelfare(record.payload);
+      const historical = record.payload.openingLoanBalanceCents !== 0 || record.payload.transactions.some((transaction) => transaction.type !== 'dues');
       summary = [
         ['Opening balance', formatCents(record.payload.openingBalanceCents)],
-        ['Credits', formatCents(totals.creditsCents)],
-        ['Debits', formatCents(totals.debitsCents)],
+        [historical ? 'Credits' : 'Welfare payments', formatCents(totals.creditsCents)],
+        ...(historical ? [['Debits', formatCents(totals.debitsCents)] as [string, string]] : []),
         ['Closing balance', formatCents(totals.closingBalanceCents)],
-        ['Opening loan balance', formatCents(record.payload.openingLoanBalanceCents)],
-        ['Loans issued', formatCents(totals.loansIssuedCents)],
-        ['Loan repayments', formatCents(totals.loanRepaymentsCents)],
-        ['Outstanding loan balance', formatCents(totals.outstandingLoanCents)],
+        ...(historical ? [
+          ['Opening loan balance', formatCents(record.payload.openingLoanBalanceCents)] as [string, string],
+          ['Loans issued', formatCents(totals.loansIssuedCents)] as [string, string],
+          ['Loan repayments', formatCents(totals.loanRepaymentsCents)] as [string, string],
+          ['Outstanding loan balance', formatCents(totals.outstandingLoanCents)] as [string, string],
+        ] : []),
       ];
       details = [{
-        title: `Welfare and loan transactions — ${record.payload.memberName}`,
+        title: `${historical ? 'Welfare and loan transactions' : 'Welfare payments'} — ${record.payload.memberName}`,
         headers: ['Description', 'Type', 'Amount'],
         rows: record.payload.transactions.map((transaction) => [
-          transaction.description, transaction.type.replace(/_/g, ' '), formatCents(transaction.amountCents),
+          transaction.description, transaction.type === 'dues' ? 'Welfare' : transaction.type.replace(/_/g, ' '), formatCents(transaction.amountCents),
         ]),
       }];
       break;

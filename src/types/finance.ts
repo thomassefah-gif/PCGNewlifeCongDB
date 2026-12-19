@@ -11,6 +11,9 @@ export const FINANCE_RECORD_TYPES = [
 export type FinanceRecordType = (typeof FINANCE_RECORD_TYPES)[number];
 export type WelfareTransactionType = 'dues' | 'loan_issued' | 'loan_repayment' | 'other_credit' | 'other_debit';
 
+export const DAY_BORN_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+export type DayBornDay = (typeof DAY_BORN_DAYS)[number];
+
 export interface MoneyLine {
   label: string;
   amountCents: number;
@@ -52,6 +55,7 @@ export interface WelfarePayload {
 export interface ContributionLine {
   contributor: string;
   memberId?: string | null;
+  dayBorn?: DayBornDay;
   reference: string;
   amountCents: number;
   paymentMethod: PaymentMethod;

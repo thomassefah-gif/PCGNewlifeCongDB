@@ -16,6 +16,7 @@ function loadCalculations() {
   runInNewContext(js, {
     exports,
     require(name) {
+      if (name === '../types/finance') return { DAY_BORN_DAYS: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] };
       throw new Error(`Unexpected dependency: ${name}`);
     },
   });
@@ -71,6 +72,22 @@ test('finance report dates use inclusive days, Monday-to-Sunday weeks and calend
   assert.deepEqual(range('2024-02-15', 'month'), ['2024-02-01', '2024-02-29']);
   assert.equal(range('2026-02-29', 'month'), null);
   assert.equal(range('', 'day'), null);
+});
+
+test('day-born totals group selected days and preserve unassigned older entries', () => {
+  const finance = loadCalculations();
+  const line = (contributor, amountCents, dayBorn) => ({ contributor, amountCents, reference: '', paymentMethod: 'Cash', ...(dayBorn ? { dayBorn } : {}) });
+  const records = [
+    { record_type: 'day_born', payload: { entries: [line('Sunday', 100, 'Sunday'), line('Monday', 250, 'Monday'), line('Legacy', 999)] } },
+    { record_type: 'day_born', payload: { entries: [line('Sunday', 125, 'Sunday')] } },
+    { record_type: 'tithe', payload: { receipts: [line('Sunday', 500, 'Sunday')] } },
+  ];
+  const totals = finance.dayBornTotals(records);
+  assert.equal(totals.Sunday, 225);
+  assert.equal(totals.Monday, 250);
+  assert.equal(totals.Saturday, 0);
+  assert.ok(finance.decodeFinancePayload('day_born', { entries: [line('Legacy', 100)], notes: '' }));
+  assert.equal(finance.decodeFinancePayload('day_born', { entries: [line('Bad', 100, 'Notaday')], notes: '' }), null);
 });
 
 test('finance report includes every entry type on both date boundaries only', () => {

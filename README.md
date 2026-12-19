@@ -28,11 +28,17 @@ After recording or editing a contribution, its receipt opens with print and indi
 
 ## Finance records
 
-The **Finance Records** page stores Sunday cash analyses, welfare/loan entries, harvest and day-born contribution lists, and individual tithe receipt lists in Supabase. It calculates totals from the entered lines, counts cash denominations, reconciles expected and counted cash, and tracks welfare balances and outstanding loans. The optional 48/52 split is based only on the amount entered for that split; it is not assumed to be the full income or net balance. Each saved entry can be reopened, edited by staff, printed, or downloaded as PDF and Excel (.xls). No figures from the example workbook are preloaded.
+The **Finance Records** page stores Sunday cash analyses, welfare entries, harvest and day-born contribution lists, and individual tithe receipt lists in Supabase. It calculates totals from the entered lines, counts cash denominations, reconciles expected and counted cash, and tracks welfare balances. The optional 48/52 split is based only on the amount entered for that split; it is not assumed to be the full income or net balance. Each saved entry can be reopened, edited by staff, printed, or downloaded as PDF and Excel (.xls). No figures from the example workbook are preloaded.
+
+Finance Records has a submenu for each entry type. Day-born entries select one of the seven weekdays, and the day-born section shows all-time totals for each day. Older day-born entries without a selected day remain visible but are excluded from those totals until edited. New welfare entries accept welfare payments only; historical loan transactions remain readable.
+
+The Contributions page includes Finance Records in its totals and displays finance entries alongside the remaining standalone contribution categories. Sunday cash income and separately entered tithe, welfare, harvest and day-born amounts are all counted, so overlapping amounts may be counted twice. Only welfare payments count toward giving, not loan transactions. The dashboard includes finance data as well; welfare records have no payment method, so their amounts are not included in its payment-method breakdown.
 
 Use **Print finance records by period** to preview and print every finance entry for a selected day, Monday-to-Sunday week, or calendar month. The report uses entry dates and includes all entry types, regardless of the list's search and type filters. Individual contributions recorded separately on the Contributions page are not included.
 
 Apply `supabase/migrations/20261118000000_finance_entries.sql` before using this page. Finance records are visible to admins, users and viewers; only admins and users can create or edit records, and only admins can delete them.
+
+The explicitly requested cleanup `supabase/migrations/20261219000000_remove_overlapping_contributions.sql` permanently deletes **all** historical Contributions records in the Tithe, Welfare Dues, Sunday Offering and Harvest Seed categories, even when no matching Finance Record exists. Back up the data before applying it. Until applied, those historical records remain in Contributions totals alongside Finance Records.
 
 ## Google Sheets sync
 

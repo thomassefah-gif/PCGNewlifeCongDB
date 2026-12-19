@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { ArrowUpRight, Church, LogOut } from 'lucide-react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { routeItems } from '../../routes/routeItems';
 import { useAuth } from '../../features/auth/AuthContext';
 import { getErrorMessage } from '../../lib/errors';
 import { useToast } from '../ui/Toast';
+import { FINANCE_RECORD_TYPES } from '../../types/finance';
+import { financeRecordTypeLabel } from '../../lib/financeCalculations';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -16,6 +18,7 @@ export default function Sidebar({ mobileOpen, onNavigate }: SidebarProps) {
   const [logoUnavailable, setLogoUnavailable] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const { signOut, role } = useAuth();
   const { showToast } = useToast();
   const visibleRoutes = routeItems.filter((item) =>
@@ -71,8 +74,8 @@ export default function Sidebar({ mobileOpen, onNavigate }: SidebarProps) {
       <p className="shrink-0 px-3 pb-3 text-[10px] font-bold uppercase tracking-[0.2em] text-white/50">Workspace</p>
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden pr-1 [scrollbar-color:rgba(255,255,255,0.35)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/30 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5" aria-label="Workspace pages">
         {visibleRoutes.map(({ path, label, icon: Icon }) => (
+          <div key={path}>
           <NavLink
-            key={path}
             to={path}
             onClick={onNavigate}
             className={({ isActive }) => clsx(
@@ -84,6 +87,13 @@ export default function Sidebar({ mobileOpen, onNavigate }: SidebarProps) {
             <span className="flex-1">{label}</span>
             {label === 'Dashboard' && <ArrowUpRight aria-hidden="true" className="opacity-45" size={15} />}
           </NavLink>
+          {path === '/finance' && location.pathname === '/finance' && <div className="ml-8 space-y-1">
+            {FINANCE_RECORD_TYPES.map((type) => <NavLink key={type} to={`/finance?type=${type}`} onClick={onNavigate}
+              className={clsx('block rounded-lg px-3 py-2 text-xs font-medium', new URLSearchParams(location.search).get('type') === type ? 'bg-white/20 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white')}>
+              {financeRecordTypeLabel(type)}
+            </NavLink>)}
+          </div>}
+          </div>
         ))}
       </nav>
 

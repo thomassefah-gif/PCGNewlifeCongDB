@@ -38,7 +38,7 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
   const [isGuest, setIsGuest] = useState(false);
   const [memberQuery, setMemberQuery] = useState('');
   const [listOpen, setListOpen] = useState(false);
-  const [category, setCategory] = useState<ContributionCategory>('Tithe');
+  const [category, setCategory] = useState<ContributionCategory>('Building Fund');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('Cash');
   const [paymentDate, setPaymentDate] = useState(today());
@@ -54,7 +54,7 @@ export default function ContributionModal({ isOpen, onClose, onSave, contributio
     setIsGuest(Boolean(contribution && !contribution.member_id));
     setMemberQuery('');
     setListOpen(false);
-    setCategory(contribution?.category ?? (collective ? 'Sunday Offering' : 'Tithe'));
+    setCategory(contribution?.category ?? (collective ? 'Sunday Offering' : 'Building Fund'));
     setAmount(contribution ? String(contribution.amount) : '');
     setMethod(contribution?.payment_method ?? 'Cash');
     setPaymentDate(contribution?.payment_date ?? today());

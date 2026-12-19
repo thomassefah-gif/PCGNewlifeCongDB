@@ -5,6 +5,7 @@ import { getAllMembers } from '../../lib/queries/members';
 import { calculateDenominationTotal, calculateSundayCash, calculateWelfare, contributionLinesTotal, formatCents, parseAmountToCents, sumCents } from '../../lib/financeCalculations';
 import { PAYMENT_METHODS, type PaymentMethod } from '../../types/contributions';
 import type { Member } from '../../types/member';
+import { DAY_BORN_DAYS, type DayBornDay } from '../../types/finance';
 import type {
   ContributionLine,
   DenominationCount,
@@ -46,6 +47,7 @@ interface WelfareTransactionDraft {
 interface ContributionLineDraft {
   contributor: string;
   memberId: string;
+  dayBorn: DayBornDay | '';
   reference: string;
   amount: string;
   paymentMethod: PaymentMethod;
@@ -72,6 +74,7 @@ function contributionDrafts(lines: ContributionLine[], type: FinanceRecordType):
   return lines.map((line) => ({
     contributor: line.contributor,
     memberId: line.memberId ?? (type === 'tithe' && line.contributor ? 'other' : ''),
+    dayBorn: line.dayBorn ?? '',
     reference: line.reference,
     amount: (line.amountCents / 100).toFixed(2),
     paymentMethod: line.paymentMethod,
@@ -102,16 +105,18 @@ function moneyLinesFromDrafts(rows: MoneyLineDraft[], section: string): MoneyLin
   });
 }
 
-function contributionLinesFromDrafts(rows: ContributionLineDraft[], section: string, requireReference: boolean): ContributionLine[] {
+function contributionLinesFromDrafts(rows: ContributionLineDraft[], section: string, type: FinanceRecordType): ContributionLine[] {
   return rows.flatMap((row, index) => {
     if (!row.contributor.trim() && !row.reference.trim() && !row.amount.trim()) return [];
     if (!row.contributor.trim()) throw new Error(`${section} row ${index + 1} needs a contributor name.`);
-    if (requireReference && !row.reference.trim()) throw new Error(`${section} row ${index + 1} needs a receipt number.`);
+    if (type === 'tithe' && !row.reference.trim()) throw new Error(`${section} row ${index + 1} needs a receipt number.`);
+    if (type === 'day_born' && !row.dayBorn && !row.contributor.trim()) throw new Error(`${section} row ${index + 1} needs a day of the week.`);
     const amountCents = centsOrError(row.amount, `${section} row ${index + 1}`);
     if (amountCents <= 0) throw new Error(`${section} row ${index + 1} must be greater than zero.`);
     return [{
       contributor: row.contributor.trim(),
       memberId: row.memberId && row.memberId !== 'other' ? row.memberId : null,
+      ...(type === 'day_born' && row.dayBorn ? { dayBorn: row.dayBorn } : {}),
       reference: row.reference.trim(),
       amountCents,
       paymentMethod: row.paymentMethod,
@@ -181,7 +186,7 @@ export default function FinanceEntryForm({ type, initialRecord, existingRecords,
   const initialContributionDrafts = contributionDrafts(existingLines, type);
   const [contributionLines, setContributionLines] = useState<ContributionLineDraft[]>(initialContributionDrafts.length
     ? initialContributionDrafts
-    : [{ contributor: '', memberId: '', reference: '', amount: '', paymentMethod: 'Cash' }]);
+    : [{ contributor: '', memberId: '', dayBorn: '', reference: '', amount: '', paymentMethod: 'Cash' }]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -235,7 +240,7 @@ export default function FinanceEntryForm({ type, initialRecord, existingRecords,
         }
         payload = welfarePayload;
       } else {
-        const lines = contributionLinesFromDrafts(contributionLines, financeRecordTypeLabel(type), type === 'tithe');
+        const lines = contributionLinesFromDrafts(contributionLines, financeRecordTypeLabel(type), type);
         if (lines.length === 0) throw new Error('Add at least one contribution.');
         contributionLinesTotal(lines);
         payload = type === 'tithe'
@@ -362,26 +367,23 @@ export default function FinanceEntryForm({ type, initialRecord, existingRecords,
         <div className="grid gap-4 sm:grid-cols-3">
           <label className={labelClass}>Member / account name<input className={fieldClass} value={memberName} onChange={(event) => setMemberName(event.target.value)} /></label>
           <label className={labelClass}>Opening welfare balance (GH₵)<input className={fieldClass} type="number" step="0.01" value={openingBalance} onChange={(event) => setOpeningBalance(event.target.value)} /></label>
-          <label className={labelClass}>Opening loan balance (GH₵)<input className={fieldClass} type="number" min="0" step="0.01" value={openingLoanBalance} onChange={(event) => setOpeningLoanBalance(event.target.value)} /></label>
+          {initialRecord?.record_type === 'welfare' && <label className={labelClass}>Opening loan balance (GH₵)<input className={fieldClass} type="number" min="0" step="0.01" value={openingLoanBalance} onChange={(event) => setOpeningLoanBalance(event.target.value)} /></label>}
         </div>
         {previousWelfareRecord?.record_type === 'welfare' && previousWelfareTotals && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-primary/5 p-3 text-sm">
-          <span>Last saved balances ({previousWelfareRecord.event_date}): welfare {formatCents(previousWelfareTotals.closingBalanceCents)}, loan {formatCents(previousWelfareTotals.outstandingLoanCents)}</span>
+          <span>Last saved welfare balance ({previousWelfareRecord.event_date}): {formatCents(previousWelfareTotals.closingBalanceCents)}</span>
           <span className="flex flex-wrap gap-3">
             <button type="button" className="font-semibold text-primary underline" onClick={() => setOpeningBalance((previousWelfareTotals.closingBalanceCents / 100).toFixed(2))}>Use welfare balance</button>
-            <button type="button" className="font-semibold text-primary underline" onClick={() => setOpeningLoanBalance((previousWelfareTotals.outstandingLoanCents / 100).toFixed(2))}>Use loan balance</button>
+            {initialRecord?.record_type === 'welfare' && <button type="button" className="font-semibold text-primary underline" onClick={() => setOpeningLoanBalance((previousWelfareTotals.outstandingLoanCents / 100).toFixed(2))}>Use loan balance</button>}
           </span>
         </div>}
         <section className="space-y-3 rounded-2xl border border-stone-200 p-4">
-          <div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">Welfare and loan transactions</h3><p className="text-xs text-slate-500">Dues and repayments add to the balance; loans and debits reduce it.</p></div>
+          <div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">Welfare payments</h3><p className="text-xs text-slate-500">Existing loan transactions remain available in older entries.</p></div>
             <Button type="button" size="sm" variant="outline" icon={<Plus size={15} />} onClick={() => append(transactions, { description: '', type: 'dues', amount: '' }, setTransactions)}>Add transaction</Button></div>
           {transactions.map((row, index) => <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem_8rem_auto]">
             <input aria-label={`Welfare transaction ${index + 1} description`} className={fieldClass} placeholder="Description" value={row.description} onChange={(event) => setTransactions(transactions.map((item, rowIndex) => rowIndex === index ? { ...item, description: event.target.value } : item))} />
             <select aria-label={`Welfare transaction ${index + 1} type`} className={fieldClass} value={row.type} onChange={(event) => setTransactions(transactions.map((item, rowIndex) => rowIndex === index ? { ...item, type: event.target.value as WelfareTransactionType } : item))}>
-              <option value="dues">Welfare dues (credit)</option>
-              <option value="loan_issued">Loan issued (debit)</option>
-              <option value="loan_repayment">Loan repayment (credit)</option>
-              <option value="other_credit">Other credit</option>
-              <option value="other_debit">Other debit</option>
+              <option value="dues">Welfare</option>
+              {row.type !== 'dues' && <option value={row.type}>{row.type.replace(/_/g, ' ')} (existing)</option>}
             </select>
             <input aria-label={`Welfare transaction ${index + 1} amount`} className={fieldClass} type="number" min="0.01" step="0.01" placeholder="Amount" value={row.amount} onChange={(event) => setTransactions(transactions.map((item, rowIndex) => rowIndex === index ? { ...item, amount: event.target.value } : item))} />
             <Button type="button" size="sm" variant="ghost" aria-label={`Remove welfare transaction ${index + 1}`} onClick={() => setTransactions(transactions.filter((_, rowIndex) => rowIndex !== index))}><Trash2 size={16} /></Button>
@@ -391,7 +393,7 @@ export default function FinanceEntryForm({ type, initialRecord, existingRecords,
 
       {(type === 'harvest' || type === 'day_born' || type === 'tithe') && <section className="space-y-3 rounded-2xl border border-stone-200 p-4">
         <div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">{type === 'tithe' ? 'Tithe receipts' : 'Contributions'}</h3><p className="text-xs text-slate-500">Enter each contribution once; totals update automatically.</p></div>
-          <Button type="button" size="sm" variant="outline" icon={<Plus size={15} />} onClick={() => append(contributionLines, { contributor: '', memberId: '', reference: '', amount: '', paymentMethod: 'Cash' }, setContributionLines)}>Add row</Button></div>
+          <Button type="button" size="sm" variant="outline" icon={<Plus size={15} />} onClick={() => append(contributionLines, { contributor: '', memberId: '', dayBorn: '', reference: '', amount: '', paymentMethod: 'Cash' }, setContributionLines)}>Add row</Button></div>
         {type === 'tithe' && membersError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-danger">Could not load the member list: {membersError}. You can still enter a name manually.</p>}
         {type === 'tithe' && membersLoading && <p className="text-sm text-slate-500">Loading members...</p>}
         {contributionLines.map((row, index) => <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_7rem_10rem_auto]">
@@ -406,7 +408,13 @@ export default function FinanceEntryForm({ type, initialRecord, existingRecords,
               <option value="other">Other / visitor</option>
             </select>
             {row.memberId === 'other' && <input aria-label={`Tithe contributor ${index + 1}`} className={fieldClass} placeholder="Contributor name" value={row.contributor} onChange={(event) => updateContributionLine(index, { contributor: event.target.value })} />}
-          </div> : <input aria-label={`${type} contributor ${index + 1}`} className={fieldClass} placeholder="Contributor name" value={row.contributor} onChange={(event) => updateContributionLine(index, { contributor: event.target.value })} />}
+          </div> : type === 'day_born' ? <select aria-label={`Day-born day ${index + 1}`} className={fieldClass} value={row.dayBorn} onChange={(event) => {
+            const day = DAY_BORN_DAYS.find((item) => item === event.target.value);
+            updateContributionLine(index, { dayBorn: day ?? '', contributor: day ?? '' });
+          }}>
+            <option value="">{!row.dayBorn && row.contributor ? `Unassigned: ${row.contributor}` : 'Select day born'}</option>
+            {DAY_BORN_DAYS.map((day) => <option key={day} value={day}>{day}</option>)}
+          </select> : <input aria-label={`${type} contributor ${index + 1}`} className={fieldClass} placeholder="Contributor name" value={row.contributor} onChange={(event) => updateContributionLine(index, { contributor: event.target.value })} />}
           <input aria-label={`${type} reference ${index + 1}`} className={fieldClass} placeholder={type === 'tithe' ? 'Receipt number (required)' : 'Reference / notes'} value={row.reference} onChange={(event) => updateContributionLine(index, { reference: event.target.value })} />
           <input aria-label={`${type} amount ${index + 1}`} className={fieldClass} type="number" min="0.01" step="0.01" placeholder="Amount" value={row.amount} onChange={(event) => updateContributionLine(index, { amount: event.target.value })} />
           <select aria-label={`${type} payment method ${index + 1}`} className={fieldClass} value={row.paymentMethod} onChange={(event) => updateContributionLine(index, { paymentMethod: paymentMethod(event.target.value) })}>{paymentOptions}</select>

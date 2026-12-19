@@ -8,10 +8,14 @@ import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
 import ContributionModal from '../components/ContributionModal';
 import ReceiptModal from '../components/ReceiptModal';
+import FinanceRecordPreview from '../components/finance/FinanceRecordPreview';
 import { useAuth } from '../features/auth/AuthContext';
 import { exportToCSV } from '../lib/csv';
 import { contributionsForGroup } from '../lib/contributionAnalytics';
 import { formatCedi } from '../lib/currency';
+import { financeGivingTotal, financeRecordTypeLabel, formatCents, sumCents } from '../lib/financeCalculations';
+import { fetchFinanceRecords } from '../lib/queries/finance';
+import type { FinanceRecord } from '../types/finance';
 import { canDelete, canEdit, restrictedGroup } from '../lib/permissions';
 import {
   contributorName,
@@ -57,10 +61,13 @@ export default function ContributionsPage() {
   const restricted = restrictedGroup(role, userGroup);
   const { showToast } = useToast();
   const [rows, setRows] = useState<Contribution[]>([]);
+  const [financeRecords, setFinanceRecords] = useState<FinanceRecord[]>([]);
+  const [financePreview, setFinancePreview] = useState<FinanceRecord | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [summary, setSummary] = useState<ContributionSummary>(emptySummary);
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<ContributionCategory | 'ALL'>('ALL');
+  const [category, setCategory] = useState<ContributionCategory | 'ALL' | 'DAY_BORN' | 'SUNDAY_CASH'>('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [historyMember, setHistoryMember] = useState<{ id: string; name: string } | null>(null);
@@ -80,22 +87,30 @@ export default function ContributionsPage() {
   const load = useCallback(async () => {
     const requestId = ++loadId.current;
     setLoading(true);
+    setLoadError('');
     try {
-      const [list, overall] = await Promise.all([
-        fetchContributions(historyMember ? { memberId: historyMember.id } : { search, category, startDate, endDate }),
+      const [list, overall, finance] = await Promise.all([
+        (category === 'DAY_BORN' || category === 'SUNDAY_CASH') && !historyMember ? Promise.resolve([]) : fetchContributions(historyMember ? { memberId: historyMember.id } : { search, category: category === 'DAY_BORN' || category === 'SUNDAY_CASH' ? 'ALL' : category, startDate, endDate }),
         historyMember ? Promise.resolve(null) : restricted
           ? fetchContributions().then((all) => summarizeContributions(contributionsForGroup(all, restricted)))
           : fetchContributionSummary(),
+        historyMember || restricted ? Promise.resolve([]) : fetchFinanceRecords(),
       ]);
+      sumCents([...finance.map(financeGivingTotal), Math.round((overall?.totalRevenue ?? 0) * 100)]);
       if (requestId === loadId.current) {
         setRows(contributionsForGroup(list, restricted));
+        setFinanceRecords(finance);
         if (overall) setSummary(overall);
       }
     } catch (err) {
       if (requestId === loadId.current) {
         console.error('Failed to load contributions', err);
         setRows([]);
-        showToast(`Could not load contributions: ${errorMessage(err)}`, 'error');
+        setFinanceRecords([]);
+        setSummary(emptySummary);
+        const message = errorMessage(err);
+        setLoadError(message);
+        showToast(`Could not load contributions: ${message}`, 'error');
       }
     } finally {
       if (requestId === loadId.current) setLoading(false);
@@ -159,7 +174,7 @@ export default function ContributionsPage() {
 
   const handleExport = () => {
     exportToCSV(
-      rows.map((r) => ({
+      [...rows.map((r) => ({
         Date: r.payment_date,
         Contributor: contributorName(r),
         Category: contributionCategoryLabel(r.category),
@@ -168,17 +183,39 @@ export default function ContributionsPage() {
         Reference: r.reference_number ?? '',
         Notes: r.notes ?? '',
         RecordedBy: r.profiles?.full_name ?? '',
-      })),
+      })), ...visibleFinance.map((record) => ({
+        Date: record.event_date, Contributor: record.title, Category: financeRecordTypeLabel(record.record_type),
+        Amount: (financeGivingTotal(record) / 100).toFixed(2), Method: '', Reference: '', Notes: record.payload.notes, RecordedBy: '',
+      }))],
       { filename: 'contributions' },
     );
   };
 
+  const today = new Date().toISOString().slice(0, 10);
+  const financeAmounts = financeRecords.map((record) => ({ record, cents: financeGivingTotal(record) }));
+  const addSummary = (amount: number, values: number[]) => formatCents(sumCents([Math.round(amount * 100), ...values]));
   const cards = [
-    ['Total Offering', formatCedi(summary.totalRevenue)],
-    ['This Month', formatCedi(summary.monthRevenue)],
-    ['This Year', formatCedi(summary.yearRevenue)],
-    ['Transactions', String(summary.totalTransactions)],
+    ['Total recorded income', addSummary(summary.totalRevenue, financeAmounts.map((item) => item.cents))],
+    ['This Month', addSummary(summary.monthRevenue, financeAmounts.filter((item) => item.record.event_date.startsWith(today.slice(0, 7))).map((item) => item.cents))],
+    ['This Year', addSummary(summary.yearRevenue, financeAmounts.filter((item) => item.record.event_date.startsWith(today.slice(0, 4))).map((item) => item.cents))],
+    ['Records', String(summary.totalTransactions + financeRecords.length)],
   ];
+  const categoryForFinance = (record: FinanceRecord): ContributionCategory | 'DAY_BORN' | 'SUNDAY_CASH' => {
+    switch (record.record_type) {
+      case 'sunday_cash': return 'SUNDAY_CASH';
+      case 'welfare': return 'Welfare Dues';
+      case 'harvest': return 'Harvest Seed';
+      case 'day_born': return 'DAY_BORN';
+      case 'tithe': return 'Tithe';
+    }
+  };
+  const visibleFinance = financeRecords.filter((record) => {
+    if (historyMember || (category !== 'ALL' && categoryForFinance(record) !== category)) return false;
+    if (startDate && record.event_date < startDate) return false;
+    if (endDate && record.event_date > endDate) return false;
+    return !search.trim() || JSON.stringify(record.payload).toLowerCase().includes(search.trim().toLowerCase())
+      || record.title.toLowerCase().includes(search.trim().toLowerCase());
+  });
 
   const showHistory = (member: { id: string; name: string } | null) => {
     loadId.current += 1;
@@ -209,7 +246,7 @@ export default function ContributionsPage() {
         <div className="flex flex-wrap gap-2">
           {historyMember && <Button variant="outline" icon={<ArrowLeft aria-hidden="true" size={16} />} onClick={() => showHistory(null)}>Back to contributions</Button>}
           {!historyMember && <Button variant="outline" icon={<BarChart3 aria-hidden="true" size={16} />} onClick={() => setDashboardOpen(true)}>Contributions dashboard</Button>}
-          <Button variant="outline" icon={<Download aria-hidden="true" size={16} />} onClick={handleExport} disabled={loading || rows.length === 0}>Export CSV</Button>
+          <Button variant="outline" icon={<Download aria-hidden="true" size={16} />} onClick={handleExport} disabled={loading || (rows.length === 0 && visibleFinance.length === 0)}>Export CSV</Button>
           {mayEdit && (
             <Button icon={<Plus aria-hidden="true" size={16} />} onClick={() => { setEditing(null); setCollectiveModal(false); setModalOpen(true); }}>Record Contribution</Button>
           )}
@@ -223,35 +260,42 @@ export default function ContributionsPage() {
         {cards.map(([label, value]) => (
           <div key={label} className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
-            <p className="mt-2 text-2xl font-bold text-primaryDark">{value}</p>
+            <p className="mt-2 text-2xl font-bold text-primaryDark">{loadError ? 'Unavailable' : value}</p>
           </div>
         ))}
       </div>
-      <p className="text-xs text-slate-500">Total Offering includes all contribution categories.</p>
+      {loadError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-danger">Could not load complete contribution totals: {loadError}</p>}
+      <p className="text-xs text-slate-500">Totals include recorded Sunday cash income and individual finance entries. The same money may be counted twice if included in both. Only welfare payments are included; loan transactions are not.</p>
+      <p className="text-xs text-slate-500">Historical overlapping contributions remain included until the confirmed cleanup migration is applied.</p>
 
       <div className="flex flex-wrap gap-2">
         {CONTRIBUTION_CATEGORIES.map((c) => (
-          <Badge key={c} variant="primary">{contributionCategoryLabel(c)}: {formatCedi(summary.categoryTotals[c])}</Badge>
+          <Badge key={c} variant="primary">{contributionCategoryLabel(c)}: {addSummary(summary.categoryTotals[c], financeAmounts.filter((item) => categoryForFinance(item.record) === c).map((item) => item.cents))}</Badge>
         ))}
+        <Badge variant="primary">Day-born: {formatCents(sumCents(financeAmounts.filter((item) => item.record.record_type === 'day_born').map((item) => item.cents)))}</Badge>
+        <Badge variant="primary">Sunday cash income: {formatCents(sumCents(financeAmounts.filter((item) => item.record.record_type === 'sunday_cash').map((item) => item.cents)))}</Badge>
       </div>
 
       <div className="flex flex-wrap gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
         <input className={`${fieldClass} min-w-[14rem] flex-1`} placeholder="Search contributor or reference" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className={fieldClass} value={category} onChange={(e) => setCategory(e.target.value as ContributionCategory | 'ALL')}>
+        <select className={fieldClass} value={category} onChange={(e) => setCategory(e.target.value as ContributionCategory | 'ALL' | 'DAY_BORN' | 'SUNDAY_CASH')}>
           <option value="ALL">All categories</option>
           {CONTRIBUTION_CATEGORIES.map((c) => <option key={c} value={c}>{contributionCategoryLabel(c)}</option>)}
+          <option value="DAY_BORN">Day-born</option>
+          <option value="SUNDAY_CASH">Sunday cash income</option>
         </select>
         <input className={fieldClass} type="date" aria-label="Start date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
         <input className={fieldClass} type="date" aria-label="End date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
       </div>
+      {!loading && !loadError && <p className="text-sm font-semibold">Filtered total: {formatCents(sumCents([
+        ...rows.map((row) => Math.round(row.amount * 100)),
+        ...visibleFinance.map(financeGivingTotal),
+      ]))}</p>}
       </>}
 
       {sections.map((section) => <section key={section.title} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold text-slate-900">{section.title}</h2>
-        {section.title === 'Collective Sunday offerings and welfare' && mayEdit && (
-          <Button variant="outline" icon={<Plus aria-hidden="true" size={16} />} onClick={() => { setEditing(null); setCollectiveModal(true); setModalOpen(true); }}>Record collection</Button>
-        )}
       </div>
       <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white shadow-sm">
         {loading ? (
@@ -303,6 +347,18 @@ export default function ContributionsPage() {
       </div>
       </section>)}
 
+      {!historyMember && !restricted && <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Finance records</h2>
+        <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white shadow-sm">
+          {loading ? <p className="p-4 text-sm">Loading finance records...</p> : visibleFinance.length === 0 ? <p className="p-4 text-sm text-slate-500">No matching finance records.</p> :
+            <table className="min-w-full text-sm"><thead className="bg-accent text-left"><tr><th className="p-3">Date</th><th className="p-3">Type</th><th className="p-3">Title</th><th className="p-3 text-right">Contribution amount</th><th className="p-3">Details</th></tr></thead>
+              <tbody>{visibleFinance.map((record) => <tr key={record.id} className="border-t border-stone-100">
+                <td className="p-3">{displayDate(record.event_date)}</td><td className="p-3">{financeRecordTypeLabel(record.record_type)}</td><td className="p-3">{record.title}</td>
+                <td className="p-3 text-right">{formatCents(financeGivingTotal(record))}</td><td className="p-3"><Button size="sm" variant="outline" onClick={() => setFinancePreview(record)}>View</Button></td>
+              </tr>)}</tbody></table>}
+        </div>
+      </section>}
+      <FinanceRecordPreview record={financePreview} onClose={() => setFinancePreview(null)} />
       <ContributionModal
         isOpen={modalOpen}
         onClose={() => { setModalOpen(false); setEditing(null); }}

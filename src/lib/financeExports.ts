@@ -37,15 +37,18 @@ function getSummaryRows(record: FinanceRecord): [string, string][] {
     }
     case 'welfare': {
       const totals = calculateWelfare(record.payload);
+      const historical = record.payload.openingLoanBalanceCents !== 0 || record.payload.transactions.some((transaction) => transaction.type !== 'dues');
       return [
         ['Opening balance', formatCents(record.payload.openingBalanceCents)],
-        ['Credits', formatCents(totals.creditsCents)],
-        ['Debits', formatCents(totals.debitsCents)],
+        [historical ? 'Credits' : 'Welfare payments', formatCents(totals.creditsCents)],
+        ...(historical ? [['Debits', formatCents(totals.debitsCents)] as [string, string]] : []),
         ['Closing balance', formatCents(totals.closingBalanceCents)],
-        ['Opening loan balance', formatCents(record.payload.openingLoanBalanceCents)],
-        ['Loans issued', formatCents(totals.loansIssuedCents)],
-        ['Loan repayments', formatCents(totals.loanRepaymentsCents)],
-        ['Outstanding loan balance', formatCents(totals.outstandingLoanCents)],
+        ...(historical ? [
+          ['Opening loan balance', formatCents(record.payload.openingLoanBalanceCents)] as [string, string],
+          ['Loans issued', formatCents(totals.loansIssuedCents)] as [string, string],
+          ['Loan repayments', formatCents(totals.loanRepaymentsCents)] as [string, string],
+          ['Outstanding loan balance', formatCents(totals.outstandingLoanCents)] as [string, string],
+        ] : []),
       ];
     }
     case 'harvest':
@@ -84,7 +87,7 @@ function getDetailSheets(record: FinanceRecord): { name: string; rows: unknown[]
         rows: [
           ['Member', record.payload.memberName],
           ['Transaction', 'Type', 'Amount (GH₵)'],
-          ...record.payload.transactions.map((transaction) => [transaction.description, transaction.type.replace(/_/g, ' '), transaction.amountCents / 100]),
+          ...record.payload.transactions.map((transaction) => [transaction.description, transaction.type === 'dues' ? 'Welfare' : transaction.type.replace(/_/g, ' '), transaction.amountCents / 100]),
         ],
       }];
     case 'harvest':

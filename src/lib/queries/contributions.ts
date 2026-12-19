@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import { logAuditEvent } from './auditlogs';
+import { sumCents } from '../financeCalculations';
 import {
   CONTRIBUTION_CATEGORIES,
   COLLECTIVE_CONTRIBUTION_CATEGORIES,
@@ -176,14 +177,19 @@ export function summarizeContributions(rows: Contribution[], now = new Date()): 
   const year = String(now.getFullYear());
   const month = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const categoryTotals = Object.fromEntries(CONTRIBUTION_CATEGORIES.map((c) => [c, 0])) as ContributionSummary['categoryTotals'];
-  const summary: ContributionSummary = { totalRevenue: 0, monthRevenue: 0, yearRevenue: 0, totalTransactions: rows.length, categoryTotals };
+  let totalCents = 0;
+  let monthCents = 0;
+  let yearCents = 0;
   for (const row of rows) {
-    summary.totalRevenue += row.amount;
-    if (row.payment_date.startsWith(month)) summary.monthRevenue += row.amount;
-    if (row.payment_date.startsWith(year)) summary.yearRevenue += row.amount;
-    if (row.category in categoryTotals) categoryTotals[row.category] += row.amount;
+    const cents = Math.round(row.amount * 100);
+    if (!Number.isSafeInteger(cents)) throw new Error('A contribution has an invalid amount.');
+    totalCents = sumCents([totalCents, cents]);
+    if (row.payment_date.startsWith(month)) monthCents = sumCents([monthCents, cents]);
+    if (row.payment_date.startsWith(year)) yearCents = sumCents([yearCents, cents]);
+    if (row.category in categoryTotals) categoryTotals[row.category] = sumCents([categoryTotals[row.category], cents]);
   }
-  return summary;
+  for (const category of CONTRIBUTION_CATEGORIES) categoryTotals[category] /= 100;
+  return { totalRevenue: totalCents / 100, monthRevenue: monthCents / 100, yearRevenue: yearCents / 100, totalTransactions: rows.length, categoryTotals };
 }
 
 export function contributorName(row: Contribution): string {

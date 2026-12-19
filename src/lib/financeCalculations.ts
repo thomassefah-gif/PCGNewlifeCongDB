@@ -1,3 +1,4 @@
+import { DAY_BORN_DAYS } from '../types/finance';
 import type {
   ContributionLine,
   DenominationCount,
@@ -142,6 +143,29 @@ export function contributionLinesTotal(lines: ContributionLine[]): number {
   return sumCents(lines.map((line) => line.amountCents));
 }
 
+export function dayBornTotals(records: FinanceRecord[]): Record<(typeof DAY_BORN_DAYS)[number], number> {
+  const amounts: Record<(typeof DAY_BORN_DAYS)[number], number[]> = {
+    Sunday: [], Monday: [], Tuesday: [], Wednesday: [], Thursday: [], Friday: [], Saturday: [],
+  };
+  for (const record of records) {
+    if (record.record_type !== 'day_born') continue;
+    for (const line of record.payload.entries) {
+      if (line.dayBorn) amounts[line.dayBorn].push(line.amountCents);
+    }
+  }
+  return Object.fromEntries(DAY_BORN_DAYS.map((day) => [day, sumCents(amounts[day])])) as Record<(typeof DAY_BORN_DAYS)[number], number>;
+}
+
+export function financeGivingTotal(record: FinanceRecord): number {
+  switch (record.record_type) {
+    case 'sunday_cash': return calculateSundayCash(record.payload).totalIncomeCents;
+    case 'welfare': return sumCents(record.payload.transactions.filter((transaction) => transaction.type === 'dues').map((transaction) => transaction.amountCents));
+    case 'harvest':
+    case 'day_born': return contributionLinesTotal(record.payload.entries);
+    case 'tithe': return contributionLinesTotal(record.payload.receipts);
+  }
+}
+
 export function financeRecordTotal(record: FinanceRecord): number {
   switch (record.record_type) {
     case 'sunday_cash':
@@ -159,7 +183,7 @@ export function financeRecordTotal(record: FinanceRecord): number {
 export function financeRecordTypeLabel(type: FinanceRecordType): string {
   switch (type) {
     case 'sunday_cash': return 'Sunday cash analysis';
-    case 'welfare': return 'Welfare & loans';
+    case 'welfare': return 'Welfare';
     case 'harvest': return 'Harvest contributions';
     case 'day_born': return 'Day-born contributions';
     case 'tithe': return 'Tithe register';
@@ -186,6 +210,7 @@ function isContributionLine(value: unknown): value is ContributionLine {
   return typeof line.contributor === 'string'
     && (line.memberId === undefined || line.memberId === null
       || (typeof line.memberId === 'string' && line.memberId.length > 0))
+    && (line.dayBorn === undefined || DAY_BORN_DAYS.includes(line.dayBorn))
     && typeof line.reference === 'string'
     && isValidCents(line.amountCents)
     && ['Cash', 'Mobile Money', 'Bank Transfer', 'Cheque'].includes(line.paymentMethod);
