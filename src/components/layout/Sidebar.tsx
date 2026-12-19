@@ -97,10 +97,6 @@ export default function Sidebar({ mobileOpen, onNavigate }: SidebarProps) {
         ))}
       </nav>
 
-      <div className="mt-4 shrink-0 rounded-xl border border-white/15 bg-white/10 p-4">
-        <p className="text-xs font-semibold">Welcome</p>
-        <p className="mt-1 text-xs leading-5 text-white/70">Your congregation workspace is ready to set up.</p>
-      </div>
       <div className="mt-4 shrink-0 border-t border-white/15 pt-3">
         <button
           type="button"
